@@ -37,10 +37,21 @@ sys.path.insert(0,str(base))
 from letta_provider import LettaMemory
 from sleep_cycle import Sleep, fixture, archive_receipt
 from experience import Recorder
+from learned_skills import demonstration
+
+
+def check_skill(engine):
+    if engine.skills and engine.skills.enabled("apply_skills","improvement","sharing"):
+        def unexpected(_):
+            raise AssertionError("skill unavailable after restart")
+        expected={"name":"Mira Sun","code":"WER"}
+        assert Recorder(engine).run_transform("argus","normalize_record",
+            {"person":"  Mira    Sun ","ref":" wEr "},unexpected,expected)==(expected,"learned")
 
 
 class Agent:
     def __init__(self, workspace=base):
+        self.encoder=encoder
         state=workspace/"state"
         self.home = state/"hermes"
         self.home.mkdir(exist_ok=True)
@@ -105,6 +116,7 @@ def recovery_drill(marker,flags):
         with closing(engine.connect()) as db:
             assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
         assert engine.checklist("argus","deliver")==["checksum_matches"]
+        check_skill(engine)
         agent=Agent(scratch)
         try:
             provider=LettaMemory(agent)
@@ -119,6 +131,11 @@ def recovery_drill(marker,flags):
 
 def exercise():
     from agent.memory_manager import MemoryManager
+    cases=[
+        ("The physician prescribed antibiotics for the infection.","What medicine did my doctor recommend?"),
+        ("The locomotive departs the station at noon.","When is my train leaving?"),
+        ("The automobile needs fuel before departure.","Should I put gas in my car?"),
+        ("The kitten enjoys chasing yarn.","Which toy makes my cat happy?")]
     marker = "comet" + uuid.uuid4().hex
     for first in [True,False]:
         a = Agent()
@@ -128,10 +145,16 @@ def exercise():
             manager.add_provider(p)
             manager.initialize_all("fixture",hermes_home=str(a.home))
             assert manager.get_provider("jarvis-letta") is p
-            engine = Sleep(base/"state/sleep.sqlite", json.loads((base/"features.json").read_text()))
+            flags=json.loads((base/"features.json").read_text())
+            flags.update(json.loads((base/"intelligence.json").read_text()))
+            engine = Sleep(base/"state/sleep.sqlite",flags)
             a.sleep = engine
             a.worker_id = "forge" if first else "argus"
             if first:
+                if encoder:
+                    for i,(fact,_) in enumerate(cases):
+                        saved=manager.handle_tool_call("letta_remember",dict(name=f"sample {i}",content=fact))
+                        assert json.loads(saved)["readback_verified"]
                 recorder=Recorder(engine)
                 for assignment,attempt,data,held in [
                     ("primary","initial",b"wrong",False),("primary","retry",b"done",False),
@@ -145,6 +168,7 @@ def exercise():
                 assert "Temporary revision" in p.prefetch("temporary")
                 p.restore_fact("verification habit",json.loads(saved)["revision"])
                 fixture(engine)
+                demonstration(engine)
                 engine.cycle()
                 checks = engine.checklist("argus","export_bundle")
                 assert checks == ["checksum_matches"]
@@ -155,6 +179,16 @@ def exercise():
                 manager.sync_all("archive"+marker,"synthetic reply",session_id="fixture")
                 assert manager.flush_pending(timeout=5)
             else:
+                check_skill(engine)
+                if encoder:
+                    from recall import Index
+                    lexical=Index(a.call("list_memory")["entries"])
+                    results=[]
+                    for fact,question in cases:
+                        results.append([fact in lookup(question).split("\n\n")[0]
+                                        for lookup in (lexical.search,manager.prefetch_all)])
+                    (base/"state/semantic.json").write_text(json.dumps(results))
+                    assert sum(new for old,new in results)>=3 and sum(old for old,new in results)==0
                 assert "Inspect the digest before publishing a bundle. "+marker in manager.prefetch_all("checksum archive")
                 assert not p.prefetch("temporary")
                 assert p.review_result("deliver",{"checksum_matches":False})["recommendation"]=="reject"
@@ -180,8 +214,29 @@ def exercise():
 
 
 try:
+    encoder=None
+    if json.loads((base/"intelligence.json").read_text())["semantic"]:
+        from semantic import Encoder
+        encoder=Encoder(base/"encoder")
+        from recall_benchmark import evaluate
+        (base/"state/retrieval.json").write_text(json.dumps(evaluate(encoder)))
+        v=encoder("The physician prescribed antibiotics for the infection.")
+        scores=[sum(a*b for a,b in zip(v,encoder(q,True))) for q in
+                ("What medicine did my doctor recommend?", "Which train departs tomorrow?", "temporary","comet")]
+        (base/"state/scores.txt").write_text(str(scores))
+        assert scores[0]>max(scores[1:])
+        import time
+        started=time.monotonic()
+        for i in range(64):
+            embedding=encoder(f"Shipment {i} will be collected from the warehouse on Monday.")
+            assert abs(sum(x*x for x in embedding)-1)<0.0001
+        (base/"state/encoder-benchmark.json").write_text(json.dumps(
+            dict(distinct_documents=64,seconds=round(time.monotonic()-started,3))))
     exercise()
-    out.write_text("PASS: AppContainer, Hermes MemoryManager, local Letta agent restart, revision rollback, fact and turn recall, sleep checklist replay, traversal rejection, isolated backup restore")
+    if encoder:
+        encoder.close()
+    out.write_text("PASS: AppContainer, Hermes MemoryManager, local Letta agent restart, revision rollback, fact and turn recall, sleep checklist replay, traversal rejection, isolated backup restore"
+                   + (", semantic recall" if encoder else ""))
 except Exception:
     out.write_text(traceback.format_exc())
     raise

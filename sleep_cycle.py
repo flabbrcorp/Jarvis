@@ -73,6 +73,11 @@ class Sleep:
               recorded TEXT, owner TEXT, workflow TEXT, phase TEXT, note TEXT);
             """)
 
+        self.skills=None
+        if flags.get("synthesize"):
+            from learned_skills import Skills
+            self.skills=Skills(self)
+
     def connect(self):
         return sqlite3.connect(self.path,timeout=5)
 
@@ -150,6 +155,8 @@ class Sleep:
                     db.execute("UPDATE reflection SET phase=? WHERE owner=? AND workflow=?",(next_phase,*key))
                     db.execute("INSERT INTO sleep_log VALUES(?,?,?,?,?)",(self.now(),*key,phase,note))
                     count += 1
+        if depth=="dream" and self.skills:
+            count+=self.skills.learn(awake,limit)
         return count
 
     def checklist(self, worker, workflow):
@@ -182,6 +189,9 @@ class Sleep:
                               "Checks: "+(", ".join(json.loads(steps)) or "none")+"  ",
                               f"Held-out decisions: {hits}/{total} | Simulations: {trials}", ""])
             lines.append("## Recent sleep activity")
+            if self.skills:
+                for task,status,hits,total in db.execute("SELECT task,status,hits,total FROM programs"):
+                    lines.append(f"- Learned transformation {task} · {status} · {hits}/{total} unseen records")
             for stamp,owner,task,phase,note in db.execute("SELECT * FROM sleep_log ORDER BY rowid DESC LIMIT 30"):
                 lines.append(f"- {stamp} · {phase} · {owner}/{task} · {note}")
         return "\n".join(lines)+"\n"

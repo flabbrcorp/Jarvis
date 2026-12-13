@@ -75,7 +75,8 @@ def active(entries):
 
 
 class Index:
-    def __init__(self,entries):
+    def __init__(self,entries,encoder=None):
+        self.encoder=encoder
         self.rows=[]
         self.frequency=Counter()
         for path,content in active(entries):
@@ -86,17 +87,32 @@ class Index:
                 tokens=terms(title+" "+snippet)
                 concepts={CONCEPT.get(word,word) for word in tokens}
                 self.frequency.update(concepts)
-                self.rows.append((path,title,snippet,tokens,concepts))
+                vector=encoder(snippet) if encoder else None
+                self.rows.append((path,title,snippet,tokens,concepts,vector))
 
     def search(self,query,session=""):
         words=terms(query)
         query_concepts={CONCEPT.get(w,w) for w in words}
         best={}
-        for path,title,snippet,tokens,concepts in self.rows:
+        if not words:
+            return ""
+        vector=self.encoder(query,True) if self.encoder and self.rows else None
+        if vector:
+            words-=set("is it my in on at to of be an as or by do we me if he she his her its they their them has had will could which where".split())
+            query_concepts={CONCEPT.get(w,w) for w in words}
+        similarities=[math.sumprod(vector,row[-1]) if vector else 0 for row in self.rows]
+        threshold=0.58
+        if vector and len(similarities)>=5:
+            # Permit a weaker match only when it clearly stands apart from the rest.
+            first,second=sorted(similarities,reverse=True)[:2]
+            if first-second>=0.08:
+                threshold=max(0.52,first) if first<0.58 else threshold
+        for (path,title,snippet,tokens,concepts,stored),similarity in zip(self.rows,similarities):
             common=concepts & query_concepts
-            if not common:
+            if not common and similarity<threshold:
                 continue
             score=sum(1+math.log((len(self.rows)+1)/(1+self.frequency[k])) for k in common)
+            score+=12*max(0,similarity-0.50)
             score+=0.65*len(words & tokens)+0.35*len(words & terms(title))
             if session and title=="name: "+json.dumps("Conversation "+session[:40]):
                 score*=1.15

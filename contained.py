@@ -123,13 +123,43 @@ def stage(mode):
         if not (root/directory).exists():
             shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
                 "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
-    for filename in ("integration.py","sleep_cycle.py","features.json","recall.py","experience.py"):
+    for filename in ("integration.py","sleep_cycle.py","features.json","recall.py","experience.py",
+                     "intelligence.json","learned_skills.py"):
         shutil.copyfile(BASE/filename,root/filename)
 
     return root
 
 
+def stage_encoder(root):
+    import hashlib, zipfile
+    digest="970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"
+    def verify(path,expected):
+        with path.open("rb") as f:
+            if hashlib.file_digest(f,"sha256").hexdigest()!=expected:
+                raise ValueError("invalid encoder asset")
+    folder=root/"encoder"
+    folder.mkdir(exist_ok=True)
+    archive=BASE/".inference.zip"
+    verify(archive,"5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef")
+    with zipfile.ZipFile(archive) as z:
+        for name in z.namelist():
+            if name in ("llama.dll","ggml-base.dll","ggml.dll","libomp.dll") or name.startswith("ggml-cpu-"):
+                z.extract(name,folder)
+    model=folder/"nomic.gguf"
+    if not model.exists():
+        tmp=model.with_suffix(".part")
+        shutil.copyfile(Path("D:/AI_JARVIS/ollama-models/blobs")/("sha256-"+digest),tmp)
+        verify(tmp,digest)
+        tmp.replace(model)
+    verify(model,digest)
+
+
 def dependencies(root):
+    import json
+    for name in ("semantic.py","recall_benchmark.py"):
+        shutil.copyfile(BASE/name,root/name)
+    if json.loads((root/"intelligence.json").read_text())["semantic"]:
+        stage_encoder(root)
     import hashlib
     src=Path("D:/AI_JARVIS/Integrations")
     letta=src/"letta/node_modules/@letta-ai/letta-code"
@@ -168,5 +198,5 @@ def dependencies(root):
 if __name__ == "__main__":
     root = stage(sys.argv[1])
     dependencies(root)
-    launch(root,root/"python.exe",["-I","-S","-B","integration.py"])
+    launch(root,root/"python.exe",["-I","-S","-B","integration.py"],timeout=100)
     print((root/"state/result.txt").read_text())

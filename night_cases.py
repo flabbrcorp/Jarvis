@@ -73,6 +73,9 @@ def seed_cases(engine):
     from sleep_cycle import fixture
     from experience import Recorder
     capture=Recorder(engine)
+    if engine.skills:
+        from learned_skills import demonstration
+        demonstration(engine)
     fixture(engine,capture)
     for topic,(_,choices) in CASES.items():
         for name,role,mutation,value in [
@@ -154,6 +157,7 @@ if __name__=="__main__":
     folder.mkdir(exist_ok=True)
     flags=json.loads((root/"dreams.json").read_text())
     features=json.loads((root/"features.json").read_text())
+    features.update(json.loads((root/"intelligence.json").read_text()))
     if not all(flags.get(k) is True for k in ("ai_reflection","research","dreaming")):
         raise RuntimeError("night features disabled")
     engine=Sleep(folder/"evidence.sqlite",features)

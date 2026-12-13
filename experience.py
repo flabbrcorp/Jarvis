@@ -73,3 +73,37 @@ class Recorder:
         checks,verdict=verify(artifact)
         self.complete(worker,workflow,assignment,attempt,checks,verdict,holdout=holdout)
         return artifact,verdict
+
+    def verified_transform(self,worker,workflow,source,produce,reference,*,holdout=False):
+        """Learn only exact matches against an independent host reference."""
+        from learned_skills import record
+        original=record(source).copy()
+        target=record(reference).copy()
+        candidate=record(produce(original.copy()))
+        if candidate!=target:
+            return False
+        if self.engine.skills:
+            self.engine.skills.observe(worker,workflow,original,target,holdout=holdout)
+        return True
+
+    def run_transform(self,worker,workflow,source,fallback,reference):
+        """Select a learned transformation only when the host can check the result."""
+        from learned_skills import record
+        original=record(source).copy()
+        expected=record(reference).copy()
+        skills=self.engine.skills
+        proposal=skills.apply(worker,workflow,original) if skills else None
+        if proposal==expected:
+            return proposal,"learned"
+        if proposal is not None:
+            skills.suspend(worker,workflow)
+        result=record(fallback(original.copy()))
+        if result!=expected:
+            raise ValueError("unverified transformation")
+        if skills and proposal is None:
+            try:
+                skills.observe(worker,workflow,original,expected)
+            except ValueError:
+                # Keep incompatible schemas and previously held-out rows out of training.
+                pass
+        return result,"fallback"

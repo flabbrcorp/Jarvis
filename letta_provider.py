@@ -50,7 +50,7 @@ class LettaMemory(MemoryProvider):
 
     def refresh(self):
         with self.lock:
-            self.index = Index(self.call("list_memory").get("entries",[]))
+            self.index = Index(self.call("list_memory").get("entries",[]),getattr(self.backend,"encoder",None))
 
     def restore_fact(self,title,version):
         # Host-only rollback. Reconstruct and check the full revision before publishing.

@@ -38,7 +38,11 @@ def baseline(folder):
                     COUNT(CASE WHEN sent=0 THEN 1 END)
                     FROM attempts LEFT JOIN delivery USING(seq)""").fetchone()
                 capture=dict(attempts=attempts,corrected=corrected,pending=pending)
-            return dict(capture=capture, receipts=count,validated=sum(r[1]=="validated" for r in rows),
+            extra={}
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='programs'").fetchone():
+                extra["skills"]=[dict(task=t,status=s,hits=h,total=n) for t,s,h,n in
+                    db.execute("SELECT task,status,hits,total FROM programs ORDER BY task LIMIT 32")]
+            return dict(**extra,capture=capture, receipts=count,validated=sum(r[1]=="validated" for r in rows),
                         hits=sum(r[2] for r in rows),total=sum(r[3] for r in rows),
                         simulations=sum(r[4] for r in rows))
     except (sqlite3.Error,TypeError):
