@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import sqlite3
+import socket
 from contextlib import closing
 
 BASE=Path(__file__).resolve().parent
@@ -102,10 +103,27 @@ class Viewer(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class LocalServer(ThreadingHTTPServer):
+    # Windows otherwise permits multiple desktop shortcut launches on one port.
+    allow_reuse_address=False
+    allow_reuse_port=False
+
+    def server_bind(self):
+        if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+
+
 def serve():
     if json.loads(read(BASE/"features.json")).get("dashboard") is not True:
         raise SystemExit("Dashboard disabled")
-    with ThreadingHTTPServer(("127.0.0.1",PORT),Viewer) as server:
+    try:
+        instance=LocalServer(("127.0.0.1",PORT),Viewer)
+    except OSError as exc:
+        if exc.winerror in (10048,10013):
+            return
+        raise
+    with instance as server:
         server.serve_forever()
 
 
