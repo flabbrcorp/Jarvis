@@ -19,6 +19,7 @@ p{margin:6px 0;color:#abc0cf}progress{accent-color:#62dec5;width:100%;height:12p
 <div class="tile"><i id="held">—</i><small>Held-out checks</small></div>
 <div class="tile"><i id="sims">—</i><small>Simulations</small></div>
 </div>
+<p id="capture"></p>
 <div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><p id="summary"></p><div id="list"></div>
 <footer>Read-only · This computer only · Refreshes every 5 seconds<br>Watcher updates about every 30 seconds between tasks. Reports appear when each investigation finishes. Model hypotheses are unverified.</footer></main>
 <script>
@@ -34,6 +35,8 @@ async function update(){
  if(historyKey!==data.days.join()){historyKey=data.days.join();let prev=el("date").value;
  el("date").replaceChildren(new Option("Latest · "+data.days[0],""),...data.days.map(d=>new Option(d,d)));el("date").value=prev}
  const stats=data.baseline;
+ const c=stats?.capture;
+ put("capture",c ? `Synthetic attempts recorded ${c.attempts} · Corrections paired ${c.corrected} · Awaiting delivery ${c.pending}` : "");
  put("receipts",stats?.receipts??"—");put("validated",stats?.validated??"—");
  put("held",stats?stats.hits+" / "+stats.total:"—");put("sims",stats?.simulations??"—");
  const scores=data.scores||[],sum=k=>scores.reduce((n,t)=>n+t[k],0);

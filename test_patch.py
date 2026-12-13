@@ -31,7 +31,8 @@ class PatchTests(unittest.TestCase):
     def test_preflight_is_separate_from_real_runs(self):
         state=evolution.snapshot("../../unexpected")
         self.assertEqual(state["day"],"2026-12-13")
-        self.assertEqual(state["baseline"],dict(receipts=16,validated=4,hits=8,total=8,simulations=12))
+        self.assertEqual(state["baseline"],dict(receipts=16,validated=4,hits=8,total=8,simulations=12,
+            capture=dict(attempts=16,corrected=4,pending=0)))
         self.assertFalse(any(state["reports"].values()))
         self.assertEqual(state["scores"],[])
         self.assertEqual(set(state["reports"]),set(TOPICS))

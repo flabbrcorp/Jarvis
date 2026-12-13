@@ -2,7 +2,8 @@
 import hashlib
 import json
 import logging
-import re
+import threading
+from recall import Index, MARK, digest, body
 
 from pathlib import Path
 from agent.memory_provider import MemoryProvider, spawn_context_thread
@@ -17,7 +18,8 @@ class LettaMemory(MemoryProvider):
 
     def __init__(self, backend=None):
         self.backend = backend
-        self.cached = []
+        self.lock = threading.RLock()
+        self.index = Index([])
         self.worker = None
         self.primary = False
 
@@ -29,7 +31,7 @@ class LettaMemory(MemoryProvider):
             raise RuntimeError('unapproved profile')
         self.session_id = session_id
         self.primary = kwargs.get('agent_context', 'primary') == 'primary'
-        self.cached = self.call('list_memory')['entries']
+        self.refresh()
 
     def call(self, kind, **args):
         if not self.backend:
@@ -44,15 +46,24 @@ class LettaMemory(MemoryProvider):
     def prefetch(self, query, *, session_id=''):
         if query.startswith('Supervised task '):
             return ''  # exact task state comes from team_project; retrieve history explicitly
-        words = set(re.findall(r'\w{3,}', query.lower()))
-        scored = []
-        for entry in self.cached:
-            content = entry.get('content') or ''
-            score = len(words & set(re.findall(r'\w{3,}', content.lower())))
-            if score:
-                scored.append((score, entry['relative_path'], content))
-        scored.sort(reverse=True)
-        return '\n\n'.join(f"[{path}]\n{text}" for _, path, text in scored[:3])[:6000]
+        return self.index.search(query,session_id)
+
+    def refresh(self):
+        with self.lock:
+            self.index = Index(self.call("list_memory").get("entries",[]))
+
+    def restore_fact(self,title,version):
+        # Host-only rollback. Reconstruct and check the full revision before publishing.
+        with self.lock:
+            key=digest(title[:100])[:20]
+            prefix=f"facts/fact-{key}-{version}-"
+            records=self.call("list_memory")["entries"]
+            parts={int(e["relative_path"][len(prefix):-3]):body(e["content"])
+                   for e in records if e["relative_path"].startswith(prefix)}
+            value="".join(parts[i] for i in range(1,len(parts)+1))
+            if not parts or digest(value)!=version:
+                raise ValueError("invalid revision")
+            return self.write(f"facts/fact-{key}.md",title,value)
 
     def review_result(self, workflow, observations):
         """Advisory only. The host selects the worker and supplies verified observations."""
@@ -73,12 +84,20 @@ class LettaMemory(MemoryProvider):
         ]
 
     def write(self, path, title, content):
+        with self.lock:
+            return self._write(path,title,content)
+
+    def _write(self,path,title,content):
         header = f'---\nname: {json.dumps(title[:100])}\ndescription: {json.dumps(title[:100])}\n---\n'
         width = 19000 - len(header)
         chunks = [content[i:i+width] for i in range(0,len(content),width)] or ['']
         paths=[]
+        fact=path.startswith("facts/")
+        sha=digest(content)
         for i,chunk in enumerate(chunks):
             part = path if len(chunks)==1 else Path(path).with_suffix('').as_posix()+f'-{i+1:03}.md'
+            if fact:
+                part=f'{path[:-3]}-{sha}-{i+1:03}.md'
             text=header+chunk+'\n'
             self.call('write_memory_file', path=part, content=text,
                       commit_message='Jarvis memory update')
@@ -86,8 +105,13 @@ class LettaMemory(MemoryProvider):
             if readback.get('content')!=text:
                 raise RuntimeError('Letta memory read-back mismatch')
             paths.append(part)
-        self.cached = self.call('list_memory').get('entries', [])
-        return {'success': True, 'path': path, 'paths':paths, 'readback_verified': True}
+        if fact:
+            pointer=header+MARK+json.dumps(dict(sha=sha,count=len(paths)))+"\n"
+            self.call("write_memory_file",path=path,content=pointer,commit_message="Publish verified fact")
+            if self.call("read_memory_file",path=path).get("content")!=pointer:
+                raise RuntimeError("fact pointer mismatch")
+        self.refresh()
+        return {'success': True, 'revision':sha, 'path': path, 'paths':paths, 'readback_verified': True}
 
     def handle_tool_call(self, tool_name, args, **kwargs):
         if tool_name == 'letta_remember':
@@ -95,7 +119,7 @@ class LettaMemory(MemoryProvider):
             key = hashlib.sha256(title.encode()).hexdigest()[:20]
             return json.dumps(self.write(f'facts/fact-{key}.md', title, args['content']))
         if tool_name == 'letta_recall':
-            self.cached = self.call('list_memory').get('entries', [])
+            self.refresh()
             return json.dumps({'memory': self.prefetch(args['query'])})
         raise ValueError(tool_name)
 

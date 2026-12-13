@@ -31,7 +31,14 @@ def baseline(folder):
             db.execute("BEGIN")
             count=db.execute("SELECT COUNT(*) FROM experience").fetchone()[0]
             rows=db.execute("SELECT workflow,verdict,hits,total,trials FROM reflection").fetchall()
-            return dict(receipts=count,validated=sum(r[1]=="validated" for r in rows),
+            capture=None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attempts'").fetchone():
+                attempts,corrected,pending=db.execute("""SELECT COUNT(*),
+                    COUNT(CASE WHEN role='correction' AND sent=1 THEN 1 END),
+                    COUNT(CASE WHEN sent=0 THEN 1 END)
+                    FROM attempts LEFT JOIN delivery USING(seq)""").fetchone()
+                capture=dict(attempts=attempts,corrected=corrected,pending=pending)
+            return dict(capture=capture, receipts=count,validated=sum(r[1]=="validated" for r in rows),
                         hits=sum(r[2] for r in rows),total=sum(r[3] for r in rows),
                         simulations=sum(r[4] for r in rows))
     except (sqlite3.Error,TypeError):

@@ -21,6 +21,7 @@ for probe in [base.parent/"hermes.lock",Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_
         continue
     raise RuntimeError("boundary failure")
 out.write_text("AppContainer active, production and checkout denied")
+os.environ["TMP"] = os.environ["TEMP"] = str(base/"state")
 
 import sys
 import subprocess
@@ -28,21 +29,30 @@ import threading
 import json
 import uuid
 import traceback
+import hashlib
+import shutil
+import zipfile
+from contextlib import closing
 sys.path.insert(0,str(base))
 from letta_provider import LettaMemory
 from sleep_cycle import Sleep, fixture, archive_receipt
+from experience import Recorder
 
 
 class Agent:
-    def __init__(self):
-        self.home = base/"state/hermes"
+    def __init__(self, workspace=base):
+        state=workspace/"state"
+        self.home = state/"hermes"
         self.home.mkdir(exist_ok=True)
         self.lock = threading.Lock()
-        self.request = base/"state/request.json"
+        self.request = state/"request.json"
         self.request.unlink(missing_ok=True)
-        with (base/"state/node.log").open("w") as log:
+        env=dict(os.environ,LETTA_CONFIG_DIR=str(state/"letta"),
+                 LETTA_LOCAL_BACKEND_DIR=str(state/"letta/local"),HERMES_HOME=str(self.home))
+        with (state/"node.log").open("w") as log:
             self.proc = subprocess.Popen(
-                [str(base/"node.exe"),"--preserve-symlinks","--preserve-symlinks-main","transport.mjs"],
+                [str(base/"node.exe"),"--preserve-symlinks","--preserve-symlinks-main",str(base/"transport.mjs")],
+                cwd=workspace, env=env,
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,encoding="utf8")
         self.receive("JARVIS_READY")
 
@@ -72,17 +82,68 @@ class Agent:
             raise RuntimeError("Letta shutdown failed")
 
 
+def recovery_drill(marker,flags):
+    # The worker and Node backend have stopped. Keep the source profile intact.
+    state=base/"state"
+    scratch=state/("restore-"+marker)
+    scratch.mkdir()
+    try:
+        target=scratch/"state"
+        backup=state/"memory-backup"
+        backup.mkdir(exist_ok=True)
+        archive=backup/(marker+".zip")
+        with zipfile.ZipFile(archive,"x",compression=zipfile.ZIP_DEFLATED) as z:
+            for item in (state/"sleep.sqlite",state/"agent-id",*(state/"letta").rglob("*")):
+                if item.is_file():
+                    z.write(item,item.relative_to(state))
+        checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
+        archive.with_suffix(".sha256").write_text(checksum)
+        if hashlib.sha256(archive.read_bytes()).hexdigest()!=archive.with_suffix(".sha256").read_text():
+            raise ValueError("backup checksum mismatch")
+        shutil.unpack_archive(archive,target)
+        engine=Sleep(target/"sleep.sqlite",flags)
+        with closing(engine.connect()) as db:
+            assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+        assert engine.checklist("argus","deliver")==["checksum_matches"]
+        agent=Agent(scratch)
+        try:
+            provider=LettaMemory(agent)
+            provider.initialize("fixture",hermes_home=agent.home)
+            assert marker in provider.prefetch("checksum archive")
+            assert "synthetic reply" in provider.prefetch("archive"+marker)
+        finally:
+            agent.close()
+    finally:
+        shutil.rmtree(scratch)
+
+
 def exercise():
+    from agent.memory_manager import MemoryManager
     marker = "comet" + uuid.uuid4().hex
     for first in [True,False]:
         a = Agent()
         p = LettaMemory(a)
+        manager = MemoryManager()
         try:
-            p.initialize("fixture",hermes_home=a.home)
+            manager.add_provider(p)
+            manager.initialize_all("fixture",hermes_home=str(a.home))
+            assert manager.get_provider("jarvis-letta") is p
             engine = Sleep(base/"state/sleep.sqlite", json.loads((base/"features.json").read_text()))
             a.sleep = engine
             a.worker_id = "forge" if first else "argus"
             if first:
+                recorder=Recorder(engine)
+                for assignment,attempt,data,held in [
+                    ("primary","initial",b"wrong",False),("primary","retry",b"done",False),
+                    ("blind_good","initial",b"done",True),("blind_bad","initial",b"done!",True)]:
+                    recorder.execute("forge","deliver",assignment,attempt,lambda:data,
+                                     lambda artifact:archive_receipt(b"done",artifact),holdout=held)
+                saved = manager.handle_tool_call("letta_remember",dict(name="verification habit",
+                                   content="Inspect the digest before publishing a bundle. "+marker))
+                assert json.loads(saved)["readback_verified"]
+                p.handle_tool_call("letta_remember",dict(name="verification habit",content="Temporary revision"))
+                assert "Temporary revision" in p.prefetch("temporary")
+                p.restore_fact("verification habit",json.loads(saved)["revision"])
                 fixture(engine)
                 engine.cycle()
                 checks = engine.checklist("argus","export_bundle")
@@ -91,8 +152,12 @@ def exercise():
                 p.handle_tool_call("letta_remember",dict(name="sleep demonstration",
                     content="Synthetic sleep exercise "+marker+" export_bundle evidence: "+", ".join(checks)))
                 p.handle_tool_call("letta_remember",dict(name="synthetic",content=marker))
-                p.sync_turn("archive"+marker,"synthetic reply",session_id="fixture")
+                manager.sync_all("archive"+marker,"synthetic reply",session_id="fixture")
+                assert manager.flush_pending(timeout=5)
             else:
+                assert "Inspect the digest before publishing a bundle. "+marker in manager.prefetch_all("checksum archive")
+                assert not p.prefetch("temporary")
+                assert p.review_result("deliver",{"checksum_matches":False})["recommendation"]=="reject"
                 assert "checksum_matches" in p.prefetch("export_bundle "+marker)
                 expected = marker.encode()
                 observed, outcome = archive_receipt(expected,expected+b"!")
@@ -109,13 +174,14 @@ def exercise():
                 else:
                     raise RuntimeError("traversal accepted")
         finally:
-            p.shutdown()
+            manager.shutdown_all()
             a.close()
+    recovery_drill(marker,engine.flags)
 
 
 try:
     exercise()
-    out.write_text("PASS: AppContainer, Hermes provider, local Letta agent restart, fact and turn recall, sleep checklist replay, traversal rejection")
+    out.write_text("PASS: AppContainer, Hermes MemoryManager, local Letta agent restart, revision rollback, fact and turn recall, sleep checklist replay, traversal rejection, isolated backup restore")
 except Exception:
     out.write_text(traceback.format_exc())
     raise

@@ -1,0 +1,54 @@
+"""Stage only verified Python dependencies of Hermes's memory dispatcher."""
+import ast
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import zipfile
+
+
+def stage_manager(root, checkout, revision):
+    wheel=Path(__file__).with_name(".yaml.whl")
+    if hashlib.sha256(wheel.read_bytes()).hexdigest()!="048f26d64245bae57a4f9ef6feb5b552a386830ef7a826f235ffb804c59efbba":
+        raise ValueError("unexpected ruamel.yaml wheel")
+    with zipfile.ZipFile(wheel) as archive:
+        for file in archive.namelist():
+            if file.startswith("ruamel/") and file.endswith(".py"):
+                archive.extract(file,root)
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("full Hermes revision required")
+    tree=subprocess.check_output(["git","-c","safe.directory="+checkout.as_posix(),
+        "-C",str(checkout),"ls-tree","-r",revision],text=True,encoding="utf8")
+    tracked={}
+    for line in tree.splitlines():
+        attrs,_,path=line.partition("\t")
+        if attrs.startswith("100644 blob ") and path.endswith(".py"):
+            tracked[path]=attrs.split()[-1]
+    todo=["agent.memory_manager","hermes_cli.observability.shared_metrics_loop","hermes_scope","hermes_platform.host.runtime","tools.toolsets","agent.daemon_pool","agent.message_metadata","hermes_cli.moa_config","hermes_dir_acl","hermes_cli.config_home","hermes_cli.config_issues","agent.safe_worker_policy","hermes_cli.platforms"]
+    seen=set()
+    while todo:
+        name=todo.pop()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        path=name.replace(".","/")+".py"
+        if path not in tracked:
+            if path[:-3]+"/__init__.py" in tracked:
+                todo.append(name+".__init__")
+            continue
+        data=(checkout/path).read_bytes().replace(b"\r\n",b"\n")
+        if hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()!=tracked[path]:
+            raise ValueError("unverified Hermes dependency: "+path)
+        dest=root/path
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        dest.write_bytes(data)
+        for statement in ast.parse(data).body:
+            if isinstance(statement,ast.Import):
+                todo.extend(alias.name for alias in statement.names)
+            if isinstance(statement,ast.ImportFrom):
+                parts=name.split(".")[:-statement.level] if statement.level else []
+                module=".".join(parts+([statement.module] if statement.module else []))
+                todo.append(module)
+                todo.extend(module+"."+alias.name for alias in statement.names)
+    if not (root/"agent/memory_manager.py").is_file():
+        raise RuntimeError("missing pinned manager")

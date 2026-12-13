@@ -123,7 +123,7 @@ def stage(mode):
         if not (root/directory).exists():
             shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
                 "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
-    for filename in ("integration.py","sleep_cycle.py","features.json"):
+    for filename in ("integration.py","sleep_cycle.py","features.json","recall.py","experience.py"):
         shutil.copyfile(BASE/filename,root/filename)
 
     return root
@@ -139,6 +139,9 @@ def dependencies(root):
         raise RuntimeError("Hermes interface differs from pinned source")
     (root/"agent").mkdir(exist_ok=True)
     (root/"agent/memory_provider.py").write_bytes(code)
+    sys.path.insert(0,str(BASE))
+    from hermes_stage import stage_manager
+    stage_manager(root,hermes.parents[1],(BASE/"hermes.lock").read_text().strip())
     source = (letta/"letta.js").read_bytes()
     if hashlib.sha256(source).hexdigest()!="0991275b5174beb31c498c95edeca9a178f5427628b82eb1a51a4ab4d9ab9275":
         raise RuntimeError("unexpected Letta Code bundle")

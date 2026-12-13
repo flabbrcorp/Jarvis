@@ -71,12 +71,15 @@ def measure(task, mutation, value):
 
 def seed_cases(engine):
     from sleep_cycle import fixture
-    fixture(engine)
+    from experience import Recorder
+    capture=Recorder(engine)
+    fixture(engine,capture)
     for topic,(_,choices) in CASES.items():
         for name,role,mutation,value in [
                 ("pair","failure",choices[0],"alpha"),("pair","correction","clean","alpha"),
                 ("positive","holdout","clean","bravo"),("negative","holdout",choices[0],"delta")]:
-            engine.record("forge",topic,name,role,*measure(topic,mutation,value))
+            capture.execute("forge",topic,name,role,lambda: (mutation,value),
+                            lambda artifact: measure(topic,*artifact),holdout=role=="holdout")
     engine.cycle()
 
 

@@ -203,12 +203,15 @@ def archive_receipt(expected, actual):
     return observed,outcome
 
 
-def fixture(engine):
+def fixture(engine, capture=None):
     pairs = [("a","failure",b"v2",b"v1"),("a","correction",b"v2",b"v2"),
              ("b","holdout",b"report",b"report"),("c","holdout",b"invoice",b"invoic")]
     for cid,role,expected,actual in pairs:
         observed,outcome = archive_receipt(expected,actual)
-        engine.record("forge","export_bundle",cid,role,observed,outcome)
+        if capture is None:
+            engine.record("forge","export_bundle",cid,role,observed,outcome)
+        else:
+            capture.complete("forge","export_bundle",cid,role,observed,outcome,holdout=role=="holdout")
 
 
 def sleep_depth(idle_seconds, cpu, available):

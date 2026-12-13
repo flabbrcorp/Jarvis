@@ -98,3 +98,17 @@ See .contained-lab/state/investigation.md for the last investigation and morning
 Run python -B overnight.py YYYY-MM-DD with the local start date. Use --check for preflight only. The watcher prepares the isolated lab, verifies access denials and creates a fresh date-specific SQLite database of synthetic evidence. Between 22:00 and 07:00 local time it attempts up to four investigations, one per hour, ending early when complete. It requires dream-stage idle conditions and at least 5 GiB available memory. It never wakes a sleeping computer. No service or recurring startup entry is installed.
 
 Status is in .night-YYYY-MM-DD.json. Create .night-YYYY-MM-DD.stop in this checkout to end the watcher early. Results are saved separately under .contained-lab/state/night-YYYY-MM-DD. Do not launch other contained lab commands concurrently. CSV, JSON and SQLite test cases use in-memory artifacts and the ZIP workflow runs in memory as well. Model choices are restricted to predefined mutations. Control scores are for candidate selection only. No changes are promoted.
+
+## Development memory and recovery checks
+
+Before the contained integration test, download the pure Python wheel for ruamel.yaml 0.18.16 into the checkout. The staging script checks its SHA-256 against the pinned Hermes lockfile value and extracts only Python sources. Nothing is installed globally.
+
+    Invoke-WebRequest -Uri 'https://files.pythonhosted.org/packages/0f/73/bb1bc2529f852e7bf64a2dec885e89ff9f5cc7bbf6c9340eed30ff2c69c5/ruamel.yaml-0.18.16-py3-none-any.whl' -OutFile .yaml.whl
+    python -I run.py dev test
+    python -I contained.py dev
+
+The development test registers the provider with the pinned Hermes MemoryManager in the AppContainer. Ranked recall uses lexical matches, a small related-word dictionary and a same-session boost. It does not use embeddings. Fact revisions are content-addressed. Only a verified revision is indexed, and the host can restore an earlier verified revision. Old revision files stay on disk.
+
+After shutdown, the test backs up the synthetic Letta directory, agent ID and sleep database under the contained state directory in memory-backup. The restore drill uses a new temporary profile, runs SQLite integrity checks, opens the restored agent and verifies recall and shared advice. These archives omit credentials, Hermes configuration and external services. Keep them local. They do not provide full installation rollback.
+
+Recorder accepts short assignment identifiers, boolean verifier observations and a separate verdict. A durable delivery queue replays interrupted writes on the next recorder startup. Only paired failures and corrections plus distinct holdouts support checklist validation. The dashboard shows capture counts for newly staged nights. The four synthetic workflows demonstrate the interface. Live worker events are disconnected pending a separate release review.
