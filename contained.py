@@ -1,0 +1,159 @@
+"""Windows x64 test launcher. No inherited handles, network capabilities or live configuration."""
+import ctypes as C
+from ctypes import wintypes as W
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import uuid
+
+P = C.c_void_p
+D = W.DWORD
+ref = C.byref
+kernel = C.WinDLL("kernel32", use_last_error=True)
+userenv = C.WinDLL("userenv", use_last_error=True)
+advapi = C.WinDLL("advapi32", use_last_error=True)
+BASE = Path(__file__).resolve().parent
+
+
+class Startup(C.Structure):
+    _fields_ = [("cb", D), ("reserved", P), ("desktop", P), ("title", P),
+                ("values", D*8), ("show", W.WORD), ("size", W.WORD),
+                ("data", P), ("stdin", P), ("stdout", P), ("stderr", P), ("attrs", P)]
+
+
+class Capabilities(C.Structure):
+    _fields_ = [("sid", P), ("caps", P), ("count", D), ("reserved", D)]
+
+
+class Process(C.Structure):
+    _fields_ = [("process", P), ("thread", P), ("pid", D), ("tid", D)]
+
+
+def check(ok):
+    if not ok:
+        raise C.WinError(C.get_last_error())
+
+
+def launch(root, exe, args, timeout=24):
+    if C.sizeof(Startup) != 112:
+        raise RuntimeError("Windows x64 required")
+    sid = P()
+    ident = "Jarvis.Offline." + uuid.uuid4().hex
+    hr = userenv.CreateAppContainerProfile(ident, ident, ident, None, 0, ref(sid))
+    if hr:
+        raise OSError(hex(hr))
+    name = W.LPWSTR()
+    check(advapi.ConvertSidToStringSidW(sid, ref(name)))
+    principal = "*" + name.value
+    kernel.LocalFree(name)
+    state = root / "state"
+    state.mkdir(exist_ok=True)
+    size = C.c_size_t()
+    kernel.InitializeProcThreadAttributeList(None, 1, 0, ref(size))
+    attrs = C.create_string_buffer(size.value)
+    check(kernel.InitializeProcThreadAttributeList(attrs, 1, 0, ref(size)))
+    caps = Capabilities(sid)
+    check(kernel.UpdateProcThreadAttribute(attrs, 0, 0x20009, ref(caps), C.sizeof(caps), None, None))
+    si = Startup(cb=C.sizeof(Startup), attrs=C.addressof(attrs))
+    pi = Process()
+    kernel.CreateJobObjectW.restype = P
+    job = P(kernel.CreateJobObjectW(None,None))
+    check(job.value)
+    env = dict(SystemRoot=os.environ["SystemRoot"], WINDIR=os.environ["SystemRoot"],
+               PATH=str(root), USERPROFILE=state, HOME=state, APPDATA=state, LOCALAPPDATA=state,
+               TMP=state, TEMP=state, HERMES_HOME=state/"hermes", LETTA_CONFIG_DIR=state/"letta",
+               LETTA_LOCAL_BACKEND_DIR=state/"letta"/"local", LETTA_LOCAL_BACKEND_EXPERIMENTAL="1",
+               DO_NOT_TRACK="1", NO_COLOR="1")
+    block = C.create_unicode_buffer("".join(f"{k}={v}\0" for k,v in sorted(env.items()))+"\0")
+    def acl(path, *options):
+        subprocess.run(["icacls",str(path),*options],check=True,stdout=subprocess.DEVNULL)
+    try:
+        acl(root,"/grant",principal+":(OI)(CI)RX")
+        acl(state,"/grant",principal+":(OI)(CI)M")
+        cmd = C.create_unicode_buffer(subprocess.list2cmdline([str(exe),*args]))
+        check(kernel.CreateProcessW(str(exe),cmd,None,None,False,0x08080404,block,str(root),ref(si),ref(pi)))
+        handle = P(pi.process)
+        check(kernel.AssignProcessToJobObject(job,handle))
+        check(kernel.ResumeThread(P(pi.thread)) != -1)
+        if kernel.WaitForSingleObject(handle, timeout*1000):
+            kernel.TerminateProcess(handle,1)
+            raise TimeoutError("contained worker timed out")
+        status = D()
+        check(kernel.GetExitCodeProcess(handle,ref(status)))
+        if status.value:
+            raise RuntimeError(f"isolated worker exited {status.value:#x}")
+    finally:
+        kernel.TerminateJobObject(job,1)
+        for h in (pi.thread,pi.process,job.value):
+            if h:
+                kernel.CloseHandle(P(h))
+        kernel.DeleteProcThreadAttributeList(attrs)
+        advapi.FreeSid(sid)
+        userenv.DeleteAppContainerProfile(ident)
+        acl(state,"/remove:g",principal)
+        acl(root,"/remove:g",principal)
+
+
+def stage(mode):
+    if mode not in ("dev","lab") or BASE.drive.upper() != "C:":
+        raise ValueError("invalid environment")
+    root = BASE / (".contained-"+mode)
+    if root.resolve()!=root or root.is_junction():
+        raise RuntimeError("invalid root")
+    root.mkdir(exist_ok=True)
+    for path in root.rglob("*"):
+        if path.is_junction() or path.is_symlink() or path.is_file() and path.stat().st_nlink>1:
+            raise RuntimeError("linked file")
+    py = Path(sys.base_prefix)
+    for pattern in ("python.exe","*.dll"):
+        for file in py.glob(pattern):
+            shutil.copyfile(file,root/file.name)
+    for directory in ("Lib","DLLs"):
+        if not (root/directory).exists():
+            shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
+                "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
+    shutil.copyfile(BASE/"integration.py",root/"integration.py")
+
+    return root
+
+
+def dependencies(root):
+    import hashlib
+    src=Path("D:/AI_JARVIS/Integrations")
+    letta=src/"letta/node_modules/@letta-ai/letta-code"
+    hermes=Path("D:/AI_JARVIS/Hermes/hermes-agent/agent/memory_provider.py")
+    code=hermes.read_bytes().replace(b"\r\n",b"\n")
+    if hashlib.sha1(b"blob "+str(len(code)).encode()+b"\0"+code).hexdigest()!="467f021981d68f37e4eccf7d3a243d98961f9ab3":
+        raise RuntimeError("Hermes interface differs from pinned source")
+    (root/"agent").mkdir(exist_ok=True)
+    (root/"agent/memory_provider.py").write_bytes(code)
+    source = (letta/"letta.js").read_bytes()
+    if hashlib.sha256(source).hexdigest()!="0991275b5174beb31c498c95edeca9a178f5427628b82eb1a51a4ab4d9ab9275":
+        raise RuntimeError("unexpected Letta Code bundle")
+    prefix, marker, _ = source.rpartition(b"// src/standalone-entry.ts")
+    if not marker:
+        raise RuntimeError("missing CLI entry")
+    (root/"transport.mjs").write_bytes(prefix+(BASE/"transport.mjs").read_bytes())
+    for f in ("package.json",):
+        shutil.copyfile(letta/f,root/f)
+    for srcdir, target in [(letta/"dist","dist")]:
+        if not (root/target).exists():
+            shutil.copytree(srcdir,root/target,ignore=shutil.ignore_patterns("__pycache__","*.map"))
+    if hashlib.sha256((root/"dist/memory-constraints.js").read_bytes()).hexdigest() != "b0ca75c92b73f77c8ff4431f66c466bb0ac81fd33514e30047f49c3bb87383e2":
+        raise RuntimeError("unexpected Letta memory constraints")
+    for name in ("ws","@shikijs/langs"):
+        dst=root/"node_modules"/name
+        if not dst.exists():
+            shutil.copytree(letta/"node_modules"/name,dst)
+    shutil.copyfile(shutil.which("node"),root/"node.exe")
+    shutil.copyfile(BASE/"letta_provider.py",root/"letta_provider.py")
+
+
+
+if __name__ == "__main__":
+    root = stage(sys.argv[1])
+    dependencies(root)
+    launch(root,root/"python.exe",["-I","-S","-B","integration.py"])
+    print((root/"state/result.txt").read_text())

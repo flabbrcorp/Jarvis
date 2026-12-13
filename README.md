@@ -26,3 +26,16 @@ The two simulated tasks supply predefined verification criteria. Learned checkli
 ## Release blocked
 
 Require a disposable VM without host drives, shared user profiles or production network access before integrating real Hermes, a new Letta server and worker plugins. Verify the pinned source and dependencies, assign guest-only endpoints, import reviewed source only, and test inaccessible production paths and services. Run full upstream and Jarvis regressions, independent held-out tasks, resource soak and full guest restore. Require human review before any release. Never deploy automatically.
+
+## Windows integration test
+
+    python -I contained.py dev
+    python -I contained.py lab
+
+Run one at a time using Windows x64 with Python 3.15, Node 26 and permission to create temporary AppContainer profiles. The staging step reads the pinned Hermes provider source and Letta Code 0.34.98 package from the existing D drive installation. It copies code only into ignored .contained-dev or .contained-lab directories. Test databases, agent IDs and synthetic notes remain local.
+
+Each run assigns a fresh AppContainer identity with no declared capabilities, read/execute access to the staged runtime and modify access to that environment's state. A Windows job bounds worker lifetime. The test verifies the AppContainer token and rejects access to the parent checkout, live Hermes directory and Letta state before starting the local backend. This tests specific access boundaries. It does not establish VM-level isolation.
+
+The harness uses the actual Hermes MemoryProvider base class and a staged Letta Code bundle with a test entry point in place of the CLI. The local Letta backend creates or retrieves an agent. The adapter writes Markdown atomically and uses Letta frontmatter validation and memory scanning. Requests use local files and stdout. The test restarts Node and checks retrieval of a fresh fact and archived turn, supervised-task exclusion and traversal rejection.
+
+Native Git-backed MemFS is disabled in this worker because Git for Windows cannot open the null device in this container. The adapter does not provide native memory commits or rollback. Full Hermes orchestration, the standard Letta server, model behavior and production deployment are outside this test. No automatic release.
