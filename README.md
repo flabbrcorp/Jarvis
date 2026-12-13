@@ -129,3 +129,13 @@ The contained test also writes retrieval.json with a separate 12-question compar
 The sleep learner can infer ordered pairs of fields joined with a space, dash, slash or comma and optional case conversion. Empty components cause abstention. The transfer switch in intelligence.json allows a validated recipe to serve an unfamiliar workflow with the same schema. All visible recipes for that schema must agree with the independent host answer. A workflow with its own pending or suspended recipe cannot borrow one. Transfer never promotes the borrowed recipe.
 
 With follow_up enabled, a newly staged worker passes replay observations back to local Qwen for a revised hypothesis and a new question. It can search local documentation and replay failures for up to three excerpts and propose a falsifiable next test. Each run allows at most two additional model calls. The watcher timeout allows 235 seconds per investigation. Solar planning stays separate. Reports label follow-up output and keep the original replay if inference times out. Questions are deduplicated within each evidence database. Dated nights have separate databases. Generated text cannot approve skills or become verifier evidence. This research path has no external search access.
+
+## Secondary storage for live development checks
+
+On this Windows host the development Qwen runner can use a dedicated D:/Jarvis-Offline-Dev directory when C lacks space. It validates the directory marker, rejects links, copies the pinned GGUF, checks its digest and launches an offline AppContainer. The worker checks access denial for the checkout, production Hermes, Letta and model storage. Run one at a time.
+
+    python -B dream_lab.py dev demo --secondary
+    python -B dream_lab.py dev again --secondary
+    python -B dream_lab.py dev validate --secondary
+
+The first two commands exercise a synthetic ZIP delivery and retain inquiry history. Four independent probes vary member order and whether the extra file has an extension. The validation command exercises JSON record verification with local Qwen and saves validation.json under the secondary state directory. Model interpretations require review. Neither test promotes a checklist. Secondary storage is unavailable to the lab mode.

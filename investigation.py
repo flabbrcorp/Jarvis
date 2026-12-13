@@ -44,6 +44,9 @@ def terms(text):
 
 
 def research(question, context, docs):
+    # In-memory verifier trials cannot establish service outcomes.
+    if terms(question) & {"downstream","upstream","production","service","deployment","customer"}:
+        return []
     scores=[]
     for ref,source in docs.items():
         words=terms(ref+" "+source)
@@ -105,8 +108,45 @@ def compile_zip(plan):
     raise ValueError("invalid mutation")
 
 
+def rename_probe():
+    """Separate the member bytes, archive bytes and required delivery name."""
+    archives=[]
+    payloads=[]
+    accepted=[]
+    for name in ("delivery.txt","renamed.txt"):
+        buf=BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr(zipfile.ZipInfo(name),b"same payload")
+        archives.append(sha256(buf.getvalue()).digest())
+        with zipfile.ZipFile(buf) as z:
+            payloads.append(sha256(z.read(name)).digest())
+            accepted.append(z.namelist()==["delivery.txt"] and z.read(name)==b"same payload")
+    return dict(same_payload=payloads[0]==payloads[1],same_archive=archives[0]==archives[1],
+                original_valid=accepted[0],renamed_valid=accepted[1])
+
+
+def zip_probes():
+    """Vary only extra member naming and order, keeping requested bytes fixed."""
+    results=[]
+    for extra in ("notes","notes.txt"):
+        for first in (True,False):
+            members=[("delivery.txt",b"verified"),(extra,b"other")]
+            buf=BytesIO()
+            with zipfile.ZipFile(buf,"w") as z:
+                for name,data in (members if first else reversed(members)):
+                    z.writestr(name,data)
+            with zipfile.ZipFile(BytesIO(buf.getvalue())) as z:
+                files=[(item.filename,z.read(item)) for item in z.infolist()]
+                results.append(dict(extra=extra,payload_first=first,readable=z.testzip() is None,
+                    digest_matches=sha256(z.read("delivery.txt")).digest()==sha256(b"verified").digest(),
+                    valid=files==members[:1]))
+    return results
+
+
 def analyze_zip(dream, checks):
     result=zip_trial(dream["expected"],dream["actual"],dream["extras"],checks)
+    result["probes"]=zip_probes()
+    result["rename"]=rename_probe()
     trials=[zip_trial("gold",payload,extra,checks) for payload in ("gold","stale") for extra in ([],["note"])]
     available=sorted(set(trials[0]["observed"])-set(checks))
     choices=[sorted(set(checks)|set(extra)) for n in range(len(available)+1)
@@ -138,7 +178,7 @@ def summarize(engine, owner, task, model, flags, brief="", seed=17):
         raise ValueError("evidence exceeds context budget")
     reflection=model(context+" Explain a likely operational mixup in the failed attempt without inventing software defects. Ask one new "
                      "research question about an untested risk. Use under 18 words each.",REFLECT,seed)
-    report=dict(owner=owner,workflow=task,reflection=reflection,checks=checks,sources=[],seed=seed,history=[])
+    report=dict(owner=owner,workflow=task,reflection=reflection,checks=checks,research_enabled=flags["research"],sources=[],seed=seed,history=[])
     if flags["research"]:
         sources=research(reflection["question"],context,library())
         report["sources"]=sources
@@ -185,13 +225,20 @@ def summarize(engine, owner, task, model, flags, brief="", seed=17):
     return report
 
 
+def probe_summary(trial):
+    rows=trial.get("probes",[])
+    hits=sum(r["readable"] and r["digest_matches"] and not r["valid"] for r in rows)
+    return (f"Extra ZIP files with and without extensions, in both orders. {hits}/{len(rows)} "
+            "archives were readable and had matching payload checksums but failed the delivery contract.")
+
+
 def render(report):
     lines=["# Jarvis sleep investigation","",report["workflow"]+" | "+report["owner"],
            "", "## Model output · unverified hypotheses only",""]
     for part in ("reflection","research","dream"):
         for key,value in report.get(part,{}).items():
             lines.append("- "+key.replace("_"," ").capitalize()+" — "+str(value))
-    if "research" not in report and report["sources"]:
+    if "research" not in report and report.get("research_enabled",bool(report["sources"])):
         lines.append("- Research gap — no direct match for the new question. No answer inferred.")
     lines.extend(["","## Replay results",""])
     for item in report["history"]:
@@ -199,6 +246,10 @@ def render(report):
     lines.append("")
     t=report.get("trial")
     if t:
+        if t.get("probes"):
+            lines.append(probe_summary(t))
+        if t.get("rename"):
+            lines.append("Verified filename replay — "+json.dumps(t["rename"]))
         lines.append("Checklist decision **"+t["current"]+"**. Independent verdict **"+t["verified"]+"**.")
         if t["verified"]!="unknown":
             lines.append("The generated delivery exposed a missed check." if t["current"]=="pass" and t["verified"]=="reject"
@@ -240,6 +291,8 @@ def follow_up(engine,report,model,flags):
     owner,task=label(report["owner"]),label(report["workflow"])
     trial=report.get("trial",{})
     facts={k:trial[k] for k in ("current","verified","observed","control_failures") if k in trial}
+    if trial.get("probes"):
+        facts["additional_tests"]=probe_summary(trial)
     with closing(engine.connect()) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS inquiries(
             seq INTEGER PRIMARY KEY, owner TEXT, task TEXT, question TEXT, data TEXT, created TEXT,
@@ -249,7 +302,7 @@ def follow_up(engine,report,model,flags):
     prompt=("Reconsider this unverified hypothesis about "+task+": "+
             json.dumps(report["reflection"])[:450]+". Independent observations: "+json.dumps(facts)[:800]+
             ". Unknown means no independent verdict. Consider a different cause, a counterexample, or a limitation. "
-            "Write a revised tentative hypothesis and a new freely chosen research question. "
+            "Write a revised tentative hypothesis and a new freely chosen research question. Use at most 13 words each. "
             "Avoid repeating these prior questions: "+json.dumps(prior)[:550])
     revision=model(prompt,REFLECT,report["seed"]+20)
     question=revision["question"].strip()
@@ -266,6 +319,10 @@ def follow_up(engine,report,model,flags):
     result=dict(revision=revision,status="reflection only",sources=[])
     if flags.get("research"):
         docs=library()
+        if trial.get("probes"):
+            docs["replay/zip-order-and-extensions"]=probe_summary(trial)
+        if trial.get("rename"):
+            docs["replay/filename"]="ZIP filename change with identical member bytes. "+json.dumps(trial["rename"])
         for obj in (csv.reader,csv.writer,json.dumps,json.load,zipfile.ZipFile.testzip,
                     sqlite3.Connection.iterdump,sqlite3.Connection.execute,str.strip,str.split):
             if obj.__doc__:
@@ -280,7 +337,7 @@ def follow_up(engine,report,model,flags):
             result["status"]="unverified interpretation"
             result["interpretation"]=model("Question: "+question+" Local excerpts: "+json.dumps(refs)+
                 " Explain what the excerpts support and identify one falsifiable next test. "
-                "Do not claim a test ran.",RESEARCH,report["seed"]+21)
+                "Use at most 13 words per field. Do not invent test results.",RESEARCH,report["seed"]+21)
     with closing(engine.connect()) as db,db:
         inserted=db.execute("INSERT OR IGNORE INTO inquiries(owner,task,question,data,created) VALUES(?,?,?,?,?)",
                          (owner,task,key,json.dumps(result),engine.now())).rowcount

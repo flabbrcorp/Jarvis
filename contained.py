@@ -105,12 +105,23 @@ def launch(root, exe, args, timeout=24, cancel=None):
         acl(root,"/remove:g",principal)
 
 
-def stage(mode):
+def stage(mode,*,secondary=False):
     if mode not in ("dev","lab") or BASE.drive.upper() != "C:":
         raise ValueError("invalid environment")
     root = BASE / (".contained-"+mode)
+    if secondary:
+        if mode!="dev":
+            raise ValueError("secondary storage is development only")
+        root=Path("D:/Jarvis-Offline-Dev")
     if root.resolve()!=root or root.is_junction():
         raise RuntimeError("invalid root")
+    if secondary:
+        marker=root/".jarvis-dev"
+        if not root.exists():
+            root.mkdir()
+            marker.write_text(str(BASE))
+        if marker.is_symlink() or marker.read_text()!=str(BASE):
+            raise RuntimeError("unrecognized development storage")
     root.mkdir(exist_ok=True)
     for path in root.rglob("*"):
         if path.is_junction() or path.is_symlink() or path.is_file() and path.stat().st_nlink>1:

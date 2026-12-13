@@ -18,8 +18,8 @@ def verify(path, digest):
             raise ValueError(f"checksum mismatch for {path.name}")
 
 
-def prepare(mode):
-    root=stage(mode)
+def prepare(mode,*,secondary=False):
+    root=stage(mode,secondary=secondary)
     archive=BASE/".inference.zip"
     verify(archive,BUILD)
     runtime=root/"inference"
@@ -36,13 +36,13 @@ def prepare(mode):
         verify(temp,MODEL)
         temp.replace(weights)
     verify(weights,MODEL)
-    for name in ("dream_worker.py","investigation.py","dreams.json"):
+    for name in ("dream_worker.py","investigation.py","dreams.json","night_cases.py"):
         shutil.copyfile(BASE/name,root/name)
     return root
 
 
 def execute(root,action,cancel=None):
-    if action not in ("demo","again","review","submit"):
+    if action not in ("demo","again","review","submit","validate"):
         raise ValueError("unsupported action")
     launch(root,root/"python.exe",["-I","-S","-B","dream_worker.py",action],
            timeout=235,cancel=cancel)
@@ -67,11 +67,14 @@ if __name__=="__main__":
     import threading
     from sleep_cycle import WindowsIdle
     parser=ArgumentParser()
+    parser.add_argument("--secondary",action="store_true")
     parser.add_argument("mode",choices=["lab","dev"])
-    parser.add_argument("action",choices=["demo","review","again","watch"],default="review",nargs="?")
+    parser.add_argument("action",choices=["demo","review","again","watch","validate"],default="review",nargs="?")
     args=parser.parse_args()
+    if args.action=="validate" and not (args.secondary and args.mode=="dev"):
+        parser.error("validate requires dev --secondary")
     sys.stdout.reconfigure(encoding="utf8")
-    root=prepare(args.mode)
+    root=prepare(args.mode,secondary=args.secondary)
     if args.action=="submit":
         # Only structured offline verifier data may cross into the lab.
         from sleep_cycle import Sleep

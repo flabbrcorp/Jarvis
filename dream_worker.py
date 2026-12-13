@@ -17,12 +17,14 @@ def check_boundary(root):
             raise RuntimeError("AppContainer required")
     finally:
         c.windll.kernel32.CloseHandle(token)
-    for path in (root.parent/"hermes.lock",Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state")):
+    for path in (Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state"),
+                     Path("D:/AI_JARVIS/ollama-models/blobs"),
+                     Path((root/".jarvis-dev").read_text())/"hermes.lock" if root.name=="Jarvis-Offline-Dev" else root.parent/"hermes.lock"):
         try:
             path.stat()
         except PermissionError:
             continue
-        raise RuntimeError("isolation probe failed")
+        raise RuntimeError("isolation probe failed "+str(path))
 
 
 class Model:
@@ -62,6 +64,22 @@ def run(root):
     engine=Sleep(state/"sleep.sqlite",features)
     if not all(engine.flags[k] for k in ("reflection","memory","learning","consolidation")) or not flags["ai_reflection"]:
         return "Reflection disabled"
+    if sys.argv[1:]==["validate"] and root.name=="Jarvis-Offline-Dev":
+        from night_cases import seed_cases,experiment
+        from investigation import review_trial
+        import uuid
+        engine=Sleep(state/("validation-"+uuid.uuid4().hex+".sqlite"),features)
+        seed_cases(engine)
+        model=Model(root)
+        baseline=engine.checklist("forge","json_record")
+        report=experiment(engine,"json_record",model,flags,49)
+        review_trial(engine,report,model,flags)
+        (state/"validation.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+        if (not report["follow_up"].get("revision") or not report["history"] or
+                report["trial"]["candidate_hits"]!=report["trial"]["controls"] or
+                baseline!=engine.checklist("forge","json_record")):
+            raise RuntimeError("development validation incomplete")
+        return render(report)
     if "submit" in sys.argv[1:]:
         batch=json.loads((root/"submission.json").read_text(encoding="utf8"))
         for receipt in batch:

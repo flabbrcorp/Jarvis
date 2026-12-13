@@ -129,3 +129,37 @@ class Investigations(unittest.TestCase):
             raise TimeoutError
         review_trial(self.engine,report,fail,self.flags)
         self.assertIn("incomplete",report["follow_up"]["status"])
+
+    def test_extra_files_with_and_without_extensions_in_either_order(self):
+        from investigation import zip_probes,probe_summary
+        results=zip_probes()
+        self.assertEqual({(r["extra"],r["payload_first"]) for r in results},
+                         {(name,order) for name in ("notes","notes.txt") for order in (True,False)})
+        self.assertTrue(all(r["readable"] and r["digest_matches"] and not r["valid"] for r in results))
+        self.assertIn("4/4",probe_summary({"probes":results}))
+
+    def test_secondary_storage_rejects_lab(self):
+        from contained import stage
+        with self.assertRaises(ValueError):
+            stage("lab",secondary=True)
+
+    def test_filename_changes_archive_but_preserves_payload(self):
+        from investigation import rename_probe
+        self.assertEqual(rename_probe(),dict(same_payload=True,same_archive=False,
+                                             original_valid=True,renamed_valid=False))
+
+    def test_local_evidence_cannot_verify_service_outcomes(self):
+        from investigation import review_trial
+        self.engine.flags["follow_up"]=True
+        report=dict(owner="forge",workflow="json_record",seed=3,reflection=dict(question="Why?"),
+                    trial=dict(control_failures=[dict(typed_values=False)]))
+        calls=[]
+        def ask(*a):
+            calls.append(a)
+            return dict(question="Do missing typed values trigger downstream failures?",
+                        hypothesis="Typed values could be missing.")
+        review_trial(self.engine,report,ask,self.flags)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(report["follow_up"]["status"],"no matching local evidence")
+        self.assertNotIn("interpretation",report["follow_up"])
+        self.assertFalse(research("Do production services use ZIP?", "ZIP",library()))
