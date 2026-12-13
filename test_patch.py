@@ -1,0 +1,76 @@
+"""Integration checks for packaged dashboard, synthetic routes and lab cases."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+import evolution
+from night_cases import TOPICS, SolarPlan, experiment, seed_cases
+from sandbox import FLAGS
+from sleep_cycle import Sleep
+from solar_gateway import SCENARIOS,SOLAR,route
+
+
+class PatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory(dir=Path.cwd())
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.folder=self.root/".contained-lab/state/night-2026-12-13"
+        self.folder.mkdir(parents=True)
+        self.engine=Sleep(self.folder/"evidence.sqlite",dict.fromkeys(FLAGS,True))
+        seed_cases(self.engine)
+        (self.root/".night-2026-12-13.json").write_text(json.dumps(dict(
+            status="Waiting",updated="2026-12-13T21:00:00",start="2026-12-13T22:00:00",
+            end="2026-12-14T07:00:00",last_route={})))
+        ctx=patch.object(evolution,"BASE",self.root)
+        ctx.start()
+        self.addCleanup(ctx.stop)
+
+    def test_preflight_is_separate_from_real_runs(self):
+        state=evolution.snapshot("../../unexpected")
+        self.assertEqual(state["day"],"2026-12-13")
+        self.assertEqual(state["baseline"],dict(receipts=16,validated=4,hits=8,total=8,simulations=12))
+        self.assertFalse(any(state["reports"].values()))
+        self.assertEqual(state["scores"],[])
+        self.assertEqual(set(state["reports"]),set(TOPICS))
+
+    def test_archived_scores_and_model(self):
+        (self.folder/"csv_export.md").write_bytes(
+            "Model: Qwen\r\nFixed controls · current 2/4 · candidate 4/4\r\n".encode())
+        state=evolution.snapshot("")
+        self.assertEqual(state["routes"]["csv_export"],"Qwen")
+        self.assertEqual(state["scores"],[dict(topic="csv_export",before=2,after=4,total=4)])
+        self.assertFalse(evolution.results({"bad":"Fixed controls · current 5/4 · candidate 4/4"}))
+
+    def test_gateway_and_replay(self):
+        for task in TOPICS:
+            data=dict(hypothesis="Missing data.",question="Was the result valid?",
+                      finding="Verify the result.",next_test="Repeat the check.",
+                      order=list(SCENARIOS[task][1]),original="sample",variant="different")
+            conn=Mock()
+            response=conn.return_value.getresponse.return_value
+            response.status=200
+            response.read.return_value=json.dumps(dict(model=SOLAR,choices=[
+                dict(message=dict(content=json.dumps(data)))])).encode()
+            plan=route(task,lambda:"test-private-placeholder",conn)
+            self.assertEqual(plan,{"solar":data})
+            conn.assert_called_once_with("inference-api.nousresearch.com",timeout=12)
+            request=json.loads(conn.return_value.request.call_args.kwargs["body"])
+            self.assertEqual(request["model"],SOLAR)
+            report=experiment(self.engine,task,SolarPlan(plan["solar"]),
+                              dict(ai_reflection=True,research=True,dreaming=True),12)
+            self.assertEqual(report["trial"]["candidate_hits"],4)
+
+    def test_offline_on_failure(self):
+        conn=Mock()
+        self.assertIn("reason",route("csv_export",lambda:None,conn))
+        conn.assert_not_called()
+        response=conn.return_value.getresponse.return_value
+        for status in (301,401,429,500,200):
+            response.status=status
+            response.read.return_value=b'{"choices":[]}'
+            self.assertIn("reason",route("csv_export",lambda:"fake-test-only",conn))
+        conn.side_effect=TimeoutError()
+        self.assertIn("reason",route("csv_export",lambda:"fake-test-only",conn))

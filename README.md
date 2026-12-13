@@ -1,6 +1,16 @@
-# Jarvis offline development
+# Jarvis memory, sleep and Evolution dashboard
 
 Development prototype only. No production installer or deployment workflow. The main branch holds a source baseline, development holds the simulator, and experiments starts from development.
+
+## Evolution dashboard
+
+Open Jarvis Evolution.cmd on Windows or run python -I run.py lab evolution and visit http://127.0.0.1:18746/. Run the viewer and watcher from the same checkout. The read-only viewer binds only to the local machine. It refreshes every five seconds, reads dated status and reports, and opens each synthetic evidence database read-only. The existing desktop shortcut points at the development checkout. The source archive deliberately excludes run data and credentials. Set dashboard to false in features.json before launch to disable it.
+
+Preflight statistics describe synthetic preparation. Overnight scores are derived only from completed reports. Proposed improvements are measured on the same small controls used to select them. They need new independent tests before approval.
+
+## Overnight model routing
+
+For overnight.py only, the host checks the dedicated Windows generic credential JarvisLab.Nous (username JarvisLab) for each topic. With a valid key it sends one predefined synthetic case description to the free Solar Mini 4.5 route at Nous. No guest prompts, local files or production credentials are sent. A valid reply supplies a pre-ranked experiment plan. The worker runs checks locally in its AppContainer. Missing credentials, HTTP errors and invalid plans fall back to local Qwen. The dashboard lists the configured primary separately from reported use. Regular dream_lab.py sessions remain local.
 
 ## Run on Windows
 

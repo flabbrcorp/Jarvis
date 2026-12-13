@@ -4,6 +4,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
+import sqlite3
+from contextlib import closing
 
 BASE=Path(__file__).resolve().parent
 PORT=18746
@@ -17,6 +19,37 @@ def read(path):
         return f.read(64000).decode("utf8","replace")
 
 
+def baseline(folder):
+    path=folder/"evidence.sqlite"
+    if path.resolve()!=path or not path.is_file() or path.stat().st_nlink!=1:
+        return None
+    try:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=0.2)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            count=db.execute("SELECT COUNT(*) FROM experience").fetchone()[0]
+            rows=db.execute("SELECT workflow,verdict,hits,total,trials FROM reflection").fetchall()
+            return dict(receipts=count,validated=sum(r[1]=="validated" for r in rows),
+                        hits=sum(r[2] for r in rows),total=sum(r[3] for r in rows),
+                        simulations=sum(r[4] for r in rows))
+    except (sqlite3.Error,TypeError):
+        return None
+
+
+def results(reports):
+    measured=[]
+    for name,report in reports.items():
+        if not report:
+            continue
+        scores=re.search(r"^Fixed controls · current (\d+)/(\d+) · candidate (\d+)/(\d+)$",report.replace("\r",""),re.M)
+        if scores:
+            before,total,after,denom=map(int,scores.groups())
+            if total==denom and max(before,after)<=total:
+                measured.append(dict(topic=name,before=before,after=after,total=total))
+    return measured
+
+
 def snapshot(day):
     days=sorted([p.name[7:17] for p in BASE.glob(".night-*.json")
                  if re.fullmatch(r"\.night-\d{4}-\d{2}-\d{2}\.json",p.name)],reverse=True)
@@ -27,12 +60,17 @@ def snapshot(day):
     state=json.loads(read(BASE/("."+name+".json")))
     folder=BASE/".contained-lab"/"state"/name
     now=datetime.now()
+    reports={t:read(folder/(t+".md")) for t in TOPICS}
+    routes=dict(state.get("last_route",{}))
+    for topic,report in reports.items():
+        if report.startswith("Model: "):
+            routes[topic]=report.splitlines()[0][7:160]
     return dict(days=days,day=day,status=state["status"],updated=state["updated"],
                 age=int((now-datetime.fromisoformat(state["updated"])).total_seconds()),
                 ended=now>=datetime.fromisoformat(state["end"]),start=state["start"],end=state["end"],
                 primary=state.get("primary","Local"),fallback=state.get("fallback","—"),
-                routes=state.get("last_route",{}),ready=read(folder/"ready.txt"),
-                reports={t:read(folder/(t+".md")) for t in TOPICS})
+                routes=routes,ready=read(folder/"ready.txt"),baseline=baseline(folder),scores=results(reports),
+                reports=reports)
 
 
 class Viewer(BaseHTTPRequestHandler):
@@ -64,5 +102,12 @@ class Viewer(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def serve():
+    if json.loads(read(BASE/"features.json")).get("dashboard") is not True:
+        raise SystemExit("Dashboard disabled")
+    with ThreadingHTTPServer(("127.0.0.1",PORT),Viewer) as server:
+        server.serve_forever()
+
+
 if __name__=="__main__":
-    ThreadingHTTPServer(("127.0.0.1",PORT),Viewer).serve_forever()
+    serve()

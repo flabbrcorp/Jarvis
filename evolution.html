@@ -6,12 +6,20 @@ header{border-bottom:1px solid #233345;padding-bottom:20px}b{letter-spacing:3px}
 i{color:#6fe3cc;font-style:normal}h1{font-size:clamp(26px,4vw,40px);font-weight:550;letter-spacing:-1px;margin:8px 0}h2{font-size:19px;font-weight:550;margin:0}
 select{background:#102031;border:1px solid #30465b;color:white;padding:9px;border-radius:7px}section{padding:26px;background:linear-gradient(115deg,#112438,#0e1b29);border:1px solid #243b50;border-radius:16px;margin:22px 0}
 p{margin:6px 0;color:#abc0cf}progress{accent-color:#62dec5;width:100%;height:12px;margin:14px 0 18px}article{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0 30px}article div{border-left:2px solid #395972;padding-left:14px;overflow-wrap:anywhere}details{border-bottom:1px solid #233345}summary{padding:18px 0;cursor:pointer}summary:hover{color:#6fe3cc}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Consolas,monospace;background:#0d1926;padding:18px;border-radius:10px}footer{margin-top:26px;color:#91a8bb;font-size:13px}.warn{color:#ffc77b}#live{font:13px Consolas,monospace}#count{font-size:22px} @media(max-width:540px){article{grid-template-columns:1fr}section{padding:16px}}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0 24px}.tile{padding:14px;background:#101e2b;border-radius:10px}.tile i{display:block;font:26px Consolas,monospace;margin-bottom:4px}.tile small{letter-spacing:0}#summary{margin-bottom:18px}summary span small{display:block;padding-left:14px;margin-top:3px;color:#adc7d5} @media(max-width:650px){.grid{grid-template-columns:1fr 1fr}}
 </style>
 <main><header><b><i>◉</i> JARVIS <small>/ EVOLUTION</small></b><span id="live" role="status">Connecting…</span></header>
 <div class="line" style="margin-top:28px"><h2>Sleep cycle</h2><label>LAB RUN　<select id="date" aria-label="Run history"></select></label></div>
 <section><small id="window"></small><h1 id="state">Reading watcher…</h1><div class="line"><p id="stamp"></p><i id="count"></i></div><progress max="4" value="0"></progress><div id="ready"></div></section>
 <article><div><small>PRIMARY · CONFIGURED</small><p id="primary"></p></div><div><small>LOCAL FALLBACK</small><p id="fallback"></p></div></article>
-<div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><div id="list"></div>
+<h2>Preflight · synthetic evidence</h2>
+<div class="grid">
+<div class="tile"><i id="receipts">—</i><small>Receipts reviewed</small></div>
+<div class="tile"><i id="validated">—</i><small>Baseline checklists</small></div>
+<div class="tile"><i id="held">—</i><small>Held-out checks</small></div>
+<div class="tile"><i id="sims">—</i><small>Simulations</small></div>
+</div>
+<div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><p id="summary"></p><div id="list"></div>
 <footer>Read-only · This computer only · Refreshes every 5 seconds<br>Watcher updates about every 30 seconds between tasks. Reports appear when each investigation finishes. Model hypotheses are unverified.</footer></main>
 <script>
 const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
@@ -25,10 +33,15 @@ async function update(){
  if(!data.days.length){put("state","No lab runs yet");put("live","Waiting");return}
  if(historyKey!==data.days.join()){historyKey=data.days.join();let prev=el("date").value;
  el("date").replaceChildren(new Option("Latest · "+data.days[0],""),...data.days.map(d=>new Option(d,d)));el("date").value=prev}
+ const stats=data.baseline;
+ put("receipts",stats?.receipts??"—");put("validated",stats?.validated??"—");
+ put("held",stats?stats.hits+" / "+stats.total:"—");put("sims",stats?.simulations??"—");
+ const scores=data.scores||[],sum=k=>scores.reduce((n,t)=>n+t[k],0);
+ put("summary",scores.length?"Fixed controls · baseline "+sum("before")+"/"+sum("total")+" → proposed "+sum("after")+"/"+sum("total")+" · review only":"No overnight control results yet.");
  const total=Object.values(data.reports).filter(Boolean).length;
  const stale=!data.ended&&total<4&&data.age>(data.status.startsWith("Investigating")?240:100);
  el("live").className=stale?"warn":"";put("live",stale?"●  Watcher update overdue":(data.ended?"Archived":"●  Connected")+" · "+new Date().toLocaleTimeString());
- put("state",stale?"Last known · "+data.status:data.ended?"Window ended":data.status);
+ put("state",total===4?"All investigations complete":stale?"Last known · "+data.status:data.ended?"Window ended":data.status);
  put("stamp","Last update "+data.updated.replace("T"," · "));put("window",data.start.replace("T"," ").slice(0,16)+"  →  "+data.end.replace("T"," ").slice(0,16)+"  LOCAL");
  put("count",total+" / 4");document.querySelector("progress").value=total;
  for(let k of ["primary","fallback","ready"])put(k,data[k]);
@@ -37,7 +50,9 @@ async function update(){
  const opened=new Set([...document.querySelectorAll("details[open]")].map(x=>x.id));el("list").replaceChildren();
  for(let [k,v] of Object.entries(data.reports)){
  let d=document.createElement("details"),s=document.createElement("summary"),a=document.createElement("span"),b=document.createElement("i"),p=document.createElement("pre");
- d.id=k;d.open=opened.has(k);a.textContent="›   "+names[k];b.textContent=v?"Complete":data.ended?"Skipped":data.status==="Investigating "+k?"Running":"Waiting";
+ d.id=k;d.open=opened.has(k);a.textContent="›   "+names[k];
+ if(data.routes[k]){let route=document.createElement("small");route.textContent=data.routes[k];a.append(route)}
+ b.textContent=v?"Complete":data.ended?"Skipped":data.status==="Investigating "+k?"Running":"Waiting";
  p.textContent=v||("No report yet. "+(data.routes[k]||"Model selection pending."));s.append(a,b);d.append(s,p);el("list").append(d)}
  }catch{put("live","●  Disconnected · retrying");el("live").className="warn"}
 }

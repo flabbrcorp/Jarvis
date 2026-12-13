@@ -118,6 +118,26 @@ def experiment(engine,task,model,flags,seed):
     return report
 
 
+class SolarPlan:
+    """Precomputed ranked trials. No network, credentials or tools in the guest."""
+    def __init__(self,plan):
+        self.plan=plan
+        self.moves=iter(plan["order"])
+
+    def __call__(self,prompt,grammar,seed):
+        from investigation import REFLECT,RESEARCH
+        if grammar==REFLECT:
+            fields=("hypothesis","question")
+        elif grammar==RESEARCH:
+            fields=("finding","next_test")
+        else:
+            choice=next(self.moves)
+            if json.dumps(choice) not in grammar:
+                raise ValueError("invalid plan for current scenario")
+            return dict(mutation=choice,original=self.plan["original"],variant=self.plan["variant"])
+        return {k:self.plan[k] for k in fields}
+
+
 if __name__=="__main__":
     root=Path.cwd()
     if root.name!=".contained-lab" or not __debug__:
@@ -142,7 +162,18 @@ if __name__=="__main__":
         (folder/"ready.txt").write_text("AppContainer verified. Four synthetic workflows ready.")
     else:
         topic=TOPICS[int(sys.argv[2])]
-        result=experiment(engine,topic,Model(root),flags,int(sys.argv[3]))
+        route={"reason":"local run"}
+        if sys.argv[4:]==["routed"]:
+            route=json.loads((root/"night-plan.json").read_text(encoding="utf8"))
+            if route["topic"]!=topic or route["seed"]!=sys.argv[3]:
+                raise ValueError("stale inference plan")
+        if "solar" in route:
+            model=SolarPlan(route["solar"])
+            provider="Solar Mini 4.5 (free) via Nous, precomputed synthetic plan"
+        else:
+            model=Model(root)
+            provider="Local Qwen 3.5 4B ("+route["reason"]+")"
+        result=experiment(engine,topic,model,flags,int(sys.argv[3]))
         draft=folder/(topic+".tmp")
-        draft.write_text(render(result),encoding="utf8")
+        draft.write_text("Model: "+provider+"\n\n"+render(result),encoding="utf8")
         draft.replace(folder/(topic+".md"))

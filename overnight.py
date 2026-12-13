@@ -12,6 +12,7 @@ from contained import BASE,launch
 from dream_lab import prepare
 from night_cases import TOPICS
 from sleep_cycle import WindowsIdle
+from solar_gateway import SOLAR,lab_key,route
 
 
 def available():
@@ -36,20 +37,37 @@ def main(day,check=False):
     def completed():
         return [topic for topic in TOPICS if (folder/(topic+".md")).is_file()]
 
+    last_route={}
+
     def update(message):
-        data=dict(status=message,pid=os.getpid(),updated=datetime.now().isoformat(timespec="seconds"),
+        data=dict(primary=SOLAR,fallback="Qwen 3.5 4B",last_route=last_route,status=message,pid=os.getpid(),updated=datetime.now().isoformat(timespec="seconds"),
                   start=start.isoformat(),end=end.isoformat(),completed=completed())
         temp=status.with_suffix(".tmp")
         temp.write_text(json.dumps(data),encoding="utf8")
         temp.replace(status)
 
     def invoke(index,seed=0,cancel=None):
-        launch(root,root/"python.exe",["-I","-S","-B","night_cases.py",name,str(index),str(seed)],
+        args=["-I","-S","-B","night_cases.py",name,str(index),str(seed)]
+        if index!="check":
+            if cancel and cancel():
+                raise InterruptedError()
+            topic=TOPICS[index]
+            plan=route(topic)
+            if cancel and cancel():
+                raise InterruptedError()
+            last_route[topic]=SOLAR if "solar" in plan else "Qwen: "+plan["reason"]
+            target=root/"night-plan.json"
+            temp=target.with_suffix(".tmp")
+            temp.write_text(json.dumps(dict(topic=topic,seed=str(seed),**plan)),encoding="utf8")
+            temp.replace(target)
+            args.append("routed")
+        launch(root,root/"python.exe",args,
                timeout=175,cancel=cancel)
 
     invoke("check")
     if check:
         print((folder/"ready.txt").read_text())
+        print("Dedicated lab credential available:",bool(lab_key()))
         return
     monitor=WindowsIdle()
     def stop_now():
