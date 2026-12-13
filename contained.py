@@ -114,7 +114,8 @@ def stage(mode):
         if not (root/directory).exists():
             shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
                 "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
-    shutil.copyfile(BASE/"integration.py",root/"integration.py")
+    for filename in ("integration.py","sleep_cycle.py","features.json"):
+        shutil.copyfile(BASE/filename,root/filename)
 
     return root
 

@@ -30,6 +30,7 @@ import uuid
 import traceback
 sys.path.insert(0,str(base))
 from letta_provider import LettaMemory
+from sleep_cycle import Sleep, fixture, archive_receipt
 
 
 class Agent:
@@ -78,10 +79,26 @@ def exercise():
         p = LettaMemory(a)
         try:
             p.initialize("fixture",hermes_home=a.home)
+            engine = Sleep(base/"state/sleep.sqlite", json.loads((base/"features.json").read_text()))
+            a.sleep = engine
+            a.worker_id = "forge" if first else "argus"
             if first:
+                fixture(engine)
+                engine.cycle()
+                checks = engine.checklist("argus","export_bundle")
+                assert checks == ["checksum_matches"]
+                (base/"state/morning.md").write_text(engine.report(),encoding="utf8")
+                p.handle_tool_call("letta_remember",dict(name="sleep demonstration",
+                    content="Synthetic sleep exercise "+marker+" export_bundle evidence: "+", ".join(checks)))
                 p.handle_tool_call("letta_remember",dict(name="synthetic",content=marker))
                 p.sync_turn("archive"+marker,"synthetic reply",session_id="fixture")
             else:
+                assert "checksum_matches" in p.prefetch("export_bundle "+marker)
+                expected = marker.encode()
+                observed, outcome = archive_receipt(expected,expected+b"!")
+                assert observed["readable"] and outcome=="reject"
+                assert p.review_result("export_bundle",observed)["recommendation"]==outcome
+                assert p.review_result("export_bundle",{})["recommendation"]=="review"
                 assert marker in p.prefetch(marker)
                 assert "synthetic reply" in p.prefetch("archive"+marker)
                 assert not p.prefetch("Supervised task "+marker)
@@ -98,7 +115,7 @@ def exercise():
 
 try:
     exercise()
-    out.write_text("PASS: AppContainer, Hermes provider, local Letta agent restart, fact and turn recall, traversal rejection")
+    out.write_text("PASS: AppContainer, Hermes provider, local Letta agent restart, fact and turn recall, sleep checklist replay, traversal rejection")
 except Exception:
     out.write_text(traceback.format_exc())
     raise

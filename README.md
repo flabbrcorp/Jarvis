@@ -39,3 +39,27 @@ Each run assigns a fresh AppContainer identity with no declared capabilities, re
 The harness uses the actual Hermes MemoryProvider base class and a staged Letta Code bundle with a test entry point in place of the CLI. The local Letta backend creates or retrieves an agent. The adapter writes Markdown atomically and uses Letta frontmatter validation and memory scanning. Requests use local files and stdout. The test restarts Node and checks retrieval of a fresh fact and archived turn, supervised-task exclusion and traversal rejection.
 
 Native Git-backed MemFS is disabled in this worker because Git for Windows cannot open the null device in this container. The adapter does not provide native memory commits or rollback. Full Hermes orchestration, the standard Letta server, model behavior and production deployment are outside this test. No automatic release.
+
+## Sleep and morning review
+
+Run these from the development checkout. Both environments use synthetic or explicitly supplied evidence. No production logs, conversations or accounts are imported.
+
+    python -I run.py lab sleep-demo
+    python -I run.py lab morning
+    python -I run.py lab watch
+
+The demo generates ZIP archives in memory and records a failed delivery and correction. It separately checks two deliveries against their expected bytes. The nightly engine infers a candidate from changed boolean checks and validates against reserved cases. Simulations flip and omit each check. They do not add training evidence. A recommendation can never authorize an action. A pass means the learned checklist passed, not that the task is complete.
+
+The watcher runs in the foreground until Ctrl+C. It polls every 15 seconds on AC power. After 5 idle minutes with CPU below 40% it groups receipts. At 15 minutes below 30% it reflects. At 30 minutes below 20% it tests candidates. It skips notification states indicating full-screen work or presentations and rechecks before committing each workflow. It does not measure GPU load. The existing idle command only runs the legacy simulator. For manual review use sleep. Reports are written to .lab-state/morning.md and dashboard.html. Switch lab to dev for independent state.
+
+### Verifier interface
+
+Use record with one JSON object on stdin per attempt. Use a unique case_id for each independent example. Pair a failure and correction by case_id. Holdouts must have separate IDs and outcome labels from a trusted verifier. The interface checks structure and identity reuse but cannot establish the truth or independence of supplied evidence. Do not expose it as a model tool.
+
+    {"owner":"forge","workflow":"export_bundle","case_id":"delivery7","role":"failure","observations":{"readable":true,"checksum_matches":false},"outcome":"reject"}
+
+Role is failure, correction or holdout. Outcome is pass or reject. Identical replays have no effect. New evidence suspends advice immediately. Unresolved conflicts require review. Use advise with this input to check a new result.
+
+    {"worker":"argus","workflow":"export_bundle","observed":{"checksum_matches":false}}
+
+The host may attach sleep and worker_id to the staged provider backend and call review_result. Advice is read from current validated evidence, never parsed from conversation text. The contained integration runs an independent cycle using its own state, stores a synthetic summary through the Letta adapter, restarts and tests a fresh corrupted delivery. It does not install an overnight service.

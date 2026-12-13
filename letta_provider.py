@@ -54,6 +54,14 @@ class LettaMemory(MemoryProvider):
         scored.sort(reverse=True)
         return '\n\n'.join(f"[{path}]\n{text}" for _, path, text in scored[:3])[:6000]
 
+    def review_result(self, workflow, observations):
+        """Advisory only. The host selects the worker and supplies verified observations."""
+        engine = getattr(self.backend, "sleep", None)
+        worker = getattr(self.backend, "worker_id", None)
+        if not engine or not worker:
+            return {"checks": [], "recommendation": "review", "missing": []}
+        return engine.advise(worker, workflow, observations)
+
     def get_tool_schemas(self):
         return [
             {'name': 'letta_remember', 'description': 'Save a durable fact to local Letta memory.',

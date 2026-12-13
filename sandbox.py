@@ -1,11 +1,12 @@
 """Offline Jarvis development harness. No network services or external tools."""
 import argparse
+import sys
+from sleep_cycle import Sleep, fixture, watch
 import html
 import json
 import os
 from pathlib import Path
 import sqlite3
-import sys
 import tempfile
 import threading
 import time
@@ -57,6 +58,7 @@ class Store:
         if set(self.flags) != FLAGS or any(type(v) != bool for v in self.flags.values()):
             raise ValueError("invalid feature settings")
         self.path = guard(root / "state.sqlite")
+        self.sleep = Sleep(self.path,self.flags)
         with closing(self.connect()) as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, content TEXT);
@@ -145,7 +147,9 @@ class Store:
         th{color:#a9c4e1}tr:hover{background:#1b3046}</style>"""
         page += f"<small>JARVIS / OFFLINE / {html.escape(self.root.name)}</small><h1>Memory &amp; evolution</h1>"
         with closing(self.connect()) as db:
-            for title,query in [("Verification by task","SELECT task,count(*) attempts,sum(status='verified') verified FROM jobs GROUP BY task"),
+            for title,query in [("Sleep cycle","SELECT workflow,owner,phase,verdict,steps,hits,total,trials FROM reflection"),
+                                ("Recent reviews","SELECT * FROM sleep_log ORDER BY rowid DESC LIMIT 12"),
+                                ("Verification by task","SELECT task,count(*) attempts,sum(status='verified') verified FROM jobs GROUP BY task"),
                                 ("Learned checklists","SELECT * FROM skills"),("Mistakes","SELECT * FROM lessons"),
                                 ("Memory","SELECT path,substr(content,1,400) excerpt FROM files"),
                                 ("Recent attempts","SELECT * FROM jobs ORDER BY id DESC LIMIT 30")]:
@@ -179,11 +183,29 @@ def benchmark(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode",choices=["dev","lab"])
-    parser.add_argument("action",choices=["demo","dashboard","benchmark","backup","restore","idle","review"])
+    parser.add_argument("action",choices=["demo","dashboard","benchmark","backup","restore","idle","review","record","advise","sleep","watch","sleep-demo","morning"])
     args = parser.parse_args()
     root = setup(args.mode)
     store = Store(root)
-    if args.action == "demo":
+    def report():
+        guard(root/"morning.md").write_text(store.sleep.report(),encoding="utf8")
+        if store.flags["dashboard"]:
+            store.dashboard()
+
+    if args.action == "record":
+        print("recorded" if store.sleep.record(**json.load(sys.stdin)) else "unchanged")
+    elif args.action == "advise":
+        print(json.dumps(store.sleep.advise(**json.load(sys.stdin))))
+    elif args.action == "watch":
+        watch(store.sleep,report,threading.Event())
+    elif args.action in ("sleep","sleep-demo","morning"):
+        if args.action == "sleep-demo":
+            fixture(store.sleep)
+        if args.action != "morning":
+            store.sleep.cycle()
+        report()
+        print(root/"morning.md")
+    elif args.action == "demo":
         if store.flags["memory"]:
             store.call("write_memory_file",path="sample",content="User: Please verify the demo download. Jarvis: Checking the attachment.")
         for task in CHECKS:
