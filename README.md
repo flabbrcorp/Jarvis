@@ -139,3 +139,18 @@ On this Windows host the development Qwen runner can use a dedicated D:/Jarvis-O
     python -B dream_lab.py dev validate --secondary
 
 The first two commands exercise a synthetic ZIP delivery and retain inquiry history. Four independent probes vary member order and whether the extra file has an extension. The validation command exercises JSON record verification with local Qwen and saves validation.json under the secondary state directory. Model interpretations require review. Neither test promotes a checklist. Secondary storage is unavailable to the lab mode.
+
+## Hermes development checks
+
+Run the YAML wheel preparation above first. The development launcher also needs seven verified wheels for the pinned Hermes source tree. The fetch command uses the exact package hashes in the pinned uv.lock and writes to .hermes-wheels in this checkout. The worker uses its own Python package directory.
+
+    python -I hermes_wheels.py
+    python -I contained.py dev
+    python -I contained.py dev turn
+    python -I contained.py dev soak
+
+The development launcher reads tracked Python files from the pinned Hermes Git revision and verifies their blob IDs. The agent test uses a scripted provider transport, a fixed synthetic context window and a dedicated memory manager. It does not use existing user conversations, gateway accounts or service credentials.
+
+The jarvis_transform tool returns unverified proposals. The trusted batch adapter requires explicit one-to-one column maps and an independent expected record for every row. It accepts CSV and JSON inputs up to 128 rows and 65536 characters. If a row fails verification the adapter withholds the entire batch.
+
+The soak runs four concurrent callers for two minutes, rotating sessions and exercising delegation hooks, tool calls and recall. It records Python worker handles, thread count and working set in .contained-dev/state/soak.json. It checks SQLite integrity, a 512-request floor, a final handle increase of at most 32 and a sampled working set increase below 64 MiB. It excludes child process memory and does not replace overnight endurance testing.

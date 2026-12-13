@@ -6,7 +6,7 @@ import threading
 from recall import Index, MARK, digest, body
 
 from pathlib import Path
-from agent.memory_provider import MemoryProvider, spawn_context_thread
+from agent.memory_provider import MemoryProvider
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +20,6 @@ class LettaMemory(MemoryProvider):
         self.backend = backend
         self.lock = threading.RLock()
         self.index = Index([])
-        self.worker = None
         self.primary = False
 
     def is_available(self):
@@ -75,6 +74,10 @@ class LettaMemory(MemoryProvider):
 
     def get_tool_schemas(self):
         return [
+            {'name':'jarvis_transform','description':'Preview a learned record transformation. Verify independently before use.',
+             'parameters':{'type':'object','properties':{'workflow':{'type':'string'},
+                 'record':{'type':'object','additionalProperties':{'type':'string'}}},
+                 'required':['workflow','record'],'additionalProperties':False}},
             {'name': 'letta_remember', 'description': 'Save a durable fact to local Letta memory.',
              'parameters': {'type': 'object', 'properties': {'name': {'type': 'string'},
                              'content': {'type': 'string'}}, 'required': ['name', 'content']}},
@@ -114,6 +117,11 @@ class LettaMemory(MemoryProvider):
         return {'success': True, 'revision':sha, 'path': path, 'paths':paths, 'readback_verified': True}
 
     def handle_tool_call(self, tool_name, args, **kwargs):
+        if tool_name == "jarvis_transform":
+            engine=getattr(self.backend,"sleep",None)
+            skills=getattr(engine,"skills",None)
+            candidate=skills.apply(self.backend.worker_id,args["workflow"],args["record"]) if skills else None
+            return json.dumps({"proposal":candidate,"verified":False})
         if tool_name == 'letta_remember':
             title = args['name'][:100]
             key = hashlib.sha256(title.encode()).hexdigest()[:20]
@@ -123,24 +131,22 @@ class LettaMemory(MemoryProvider):
             return json.dumps({'memory': self.prefetch(args['query'])})
         raise ValueError(tool_name)
 
+    def on_session_switch(self,new_session_id,**kwargs):
+        self.session_id=new_session_id
+
     def sync_turn(self, user_content, assistant_content, *, session_id='', **kwargs):
         if not self.primary or not assistant_content:
             return
+        session_id=session_id or self.session_id
         text = f'User\n{user_content}\n\nJarvis\n{assistant_content}'
         key = hashlib.sha256((session_id + text).encode()).hexdigest()[:24]
-        def save():
-            try:
-                self.write(f'archives/turn-{key}.md', f'Conversation {session_id[:40]}', text)
-            except Exception:
-                log.exception('Letta turn archive failed')
-        if self.worker:
-            self.worker.join(timeout=1)
-        self.worker = spawn_context_thread(save, name='jarvis-letta-sync')
-        self.worker.start()
+        # Hermes serializes sync_turn on its own background executor. Complete
+        # the write here so flush_pending also waits for the Letta read-back.
+        self.write(f'archives/turn-{key}.md', f'Conversation {session_id[:40]}', text)
 
     def shutdown(self):
-        if self.worker:
-            self.worker.join(timeout=25)
+        with self.lock:
+            self.index=Index([])
 
 
 def register(ctx, backend):

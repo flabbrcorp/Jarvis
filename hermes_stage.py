@@ -22,9 +22,26 @@ def stage_manager(root, checkout, revision):
     tracked={}
     for line in tree.splitlines():
         attrs,_,path=line.partition("\t")
-        if attrs.startswith("100644 blob ") and path.endswith(".py"):
+        if attrs.startswith("100644 blob ") and (path.endswith(".py") or path=="hermes_cli/local_runtime/catalog.json"):
             tracked[path]=attrs.split()[-1]
-    todo=["agent.memory_manager","hermes_cli.observability.shared_metrics_loop","hermes_scope","hermes_platform.host.runtime","tools.toolsets","agent.daemon_pool","agent.message_metadata","hermes_cli.moa_config","hermes_dir_acl","hermes_cli.config_home","hermes_cli.config_issues","agent.safe_worker_policy","hermes_cli.platforms"]
+    todo=["agent.inline_tool_executors","agent.memory_manager","hermes_cli.observability.shared_metrics_loop","hermes_scope","hermes_platform.host.runtime","tools.toolsets","agent.daemon_pool","agent.message_metadata","hermes_cli.moa_config","hermes_dir_acl","hermes_cli.config_home","hermes_cli.config_issues","agent.safe_worker_policy","hermes_cli.platforms"]
+    if root.name==".contained-dev":
+        from hermes_wheels import install
+        install(root)
+        import io
+        archive=subprocess.check_output(["git","-c","safe.directory="+checkout.as_posix(),
+            "-C",str(checkout),"archive","--format=zip",revision,"*.py","hermes_cli/local_runtime/catalog.json"])
+        with zipfile.ZipFile(io.BytesIO(archive)) as sources:
+            for item in sources.namelist():
+                if item not in tracked or any(x in item.split("/") for x in ("tests","scripts","examples","benchmarks")):
+                    continue
+                data=sources.read(item).replace(b"\r\n",b"\n")
+                if hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()!=tracked[item]:
+                    raise ValueError(item)
+                target=root/item
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(data)
+        return
     seen=set()
     while todo:
         name=todo.pop()

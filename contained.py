@@ -167,7 +167,7 @@ def stage_encoder(root):
 
 def dependencies(root):
     import json
-    for name in ("semantic.py","recall_benchmark.py"):
+    for name in ("semantic.py","recall_benchmark.py","skill_batch.py","agent_turn.py"):
         shutil.copyfile(BASE/name,root/name)
     if json.loads((root/"intelligence.json").read_text())["semantic"]:
         stage_encoder(root)
@@ -207,7 +207,12 @@ def dependencies(root):
 
 
 if __name__ == "__main__":
+    soak=sys.argv[1:]==["dev","soak"]
+    turn=sys.argv[1:]==["dev","turn"]
+    if len(sys.argv)!=2 and not (soak or turn):
+        raise ValueError("expected dev, lab, dev turn or dev soak")
     root = stage(sys.argv[1])
     dependencies(root)
-    launch(root,root/"python.exe",["-I","-S","-B","integration.py"],timeout=100)
+    args=["-I","-S","-B","integration.py"]
+    launch(root,root/"python.exe",args+sys.argv[2:],timeout=360 if soak else 180)
     print((root/"state/result.txt").read_text())

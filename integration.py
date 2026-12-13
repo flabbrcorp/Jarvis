@@ -132,6 +132,67 @@ def recovery_drill(marker,flags):
         shutil.rmtree(scratch)
 
 
+def endurance(manager,provider,marker):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    start=time.monotonic()
+    samples=[]
+    def trial(i):
+        row={"person":f" Name   {i} ","ref":f" aB{i} "}
+        result=json.loads(manager.handle_tool_call("jarvis_transform",dict(workflow="normalize_record",record=row)))
+        assert result==dict(proposal={"name":f"Name {i}","code":f"AB{i}"},verified=False),result
+    def sample(n):
+        count=c.c_ulong()
+        assert c.windll.kernel32.GetProcessHandleCount(c.c_void_p(-1),c.byref(count))
+        mem=(c.c_size_t*16)()
+        assert c.windll.psapi.GetProcessMemoryInfo(c.c_void_p(-1),c.byref(mem),c.sizeof(mem))
+        samples.append(dict(seconds=round(time.monotonic()-start,2),requests=n,
+                            handles=count.value,working_set=mem[2],threads=threading.active_count()))
+        (base/"state/soak.json").write_text(json.dumps(samples))
+    assert manager.has_tool("jarvis_transform")
+    assert "letta_remember" in manager.build_system_prompt()
+    n=0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        while time.monotonic()-start<120:
+            session=f"replay{n}"
+            manager.on_session_switch(session,parent_session_id="fixture")
+            assert provider.session_id==session
+            manager.on_turn_start(n+1,"Normalize a record")
+            list(pool.map(trial,range(n,n+16)))
+            manager.on_delegation("normalize","completed",child_session_id=session+"child")
+            assert marker in manager.prefetch_all(marker,session_id=session)
+            manager.on_session_end([])
+            assert manager.flush_pending(timeout=5)
+            n+=16
+            if not samples or time.monotonic()-start-samples[-1]["seconds"]>=10:
+                sample(n)
+            time.sleep(0.1)
+    sample(n)
+    with closing(provider.backend.sleep.connect()) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+    assert n>=512 and samples[-1]["handles"]<=samples[0]["handles"]+32
+    assert max(s["working_set"] for s in samples)<samples[0]["working_set"]+64*1024**2
+
+
+
+def dispatch_batch(manager):
+    from agent.inline_tool_executors import resolve_invoke_tool_executor,InlineToolContext
+    from skill_batch import verified_batch
+    from types import SimpleNamespace
+    agent=SimpleNamespace(_memory_manager=manager)
+    def invoke(name,args):
+        handler=resolve_invoke_tool_executor(agent,name)
+        assert handler
+        return handler(agent,args,InlineToolContext(effective_task_id="synthetic"))
+    rows=[dict(display="Mira Sun",key="ABC"),dict(display="Bo Lee",key="DEF")]
+    for fmt,text in [("csv","contact,reference\n Mira   Sun, abc \nBo  Lee,def"),
+                     ("json",json.dumps([dict(contact="Mira    Sun",reference="abc"),
+                                        dict(contact="Bo  Lee",reference=" def ")]))]:
+        assert verified_batch(invoke,"normalize_record",text,fmt,
+            dict(contact="person",reference="ref"),dict(name="display",code="key"),rows)==rows
+    assert resolve_invoke_tool_executor(agent,"jarvis_unregistered") is None
+
+
 def exercise():
     from agent.memory_manager import MemoryManager
     cases=[
@@ -146,7 +207,7 @@ def exercise():
         manager = MemoryManager()
         try:
             manager.add_provider(p)
-            manager.initialize_all("fixture",hermes_home=str(a.home))
+            assert manager.initialize_for_agent(session_id="fixture",hermes_home=str(a.home))
             assert manager.get_provider("jarvis-letta") is p
             flags=json.loads((base/"features.json").read_text())
             flags.update(json.loads((base/"intelligence.json").read_text()))
@@ -181,8 +242,13 @@ def exercise():
                 p.handle_tool_call("letta_remember",dict(name="synthetic",content=marker))
                 manager.sync_all("archive"+marker,"synthetic reply",session_id="fixture")
                 assert manager.flush_pending(timeout=5)
+                assert "synthetic reply" in p.prefetch("archive"+marker)
             else:
                 check_skill(engine)
+                if engine.skills and engine.skills.enabled("apply_skills","improvement","sharing"):
+                    dispatch_batch(manager)
+                if 'soak' in sys.argv:
+                    endurance(manager,p,marker)
                 if encoder:
                     from recall import Index
                     lexical=Index(a.call("list_memory")["entries"])
@@ -217,6 +283,24 @@ def exercise():
 
 
 try:
+    if base.name==".contained-dev":
+        from run_agent import AIAgent
+        from agent.conversation_loop import run_conversation
+    if sys.argv[1:]==["turn"]:
+        from agent.memory_manager import MemoryManager
+        from agent_turn import exercise_turn
+        encoder=None
+        backend=Agent()
+        try:
+            manager=MemoryManager()
+            manager.add_provider(LettaMemory(backend))
+            assert manager.initialize_for_agent(session_id="turn",hermes_home=str(backend.home))
+            exercise_turn(manager)
+            out.write_text("PASS: Hermes agent turn")
+        finally:
+            manager.shutdown_all()
+            backend.close()
+        sys.exit(0)
     encoder=None
     if json.loads((base/"intelligence.json").read_text())["semantic"]:
         from semantic import Encoder
