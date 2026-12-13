@@ -142,15 +142,30 @@ The first two commands exercise a synthetic ZIP delivery and retain inquiry hist
 
 ## Hermes development checks
 
-Run the YAML wheel preparation above first. The development launcher also needs seven verified wheels for the pinned Hermes source tree. The fetch command uses the exact package hashes in the pinned uv.lock and writes to .hermes-wheels in this checkout. The worker uses its own Python package directory.
+Run the YAML wheel preparation above first. The development launcher also needs verified wheels for the pinned Hermes source tree. The fetch command uses the exact package hashes in the pinned uv.lock and writes to .hermes-wheels in this checkout. The worker uses its own Python package directory.
 
     python -I hermes_wheels.py
     python -I contained.py dev
     python -I contained.py dev turn
     python -I contained.py dev soak
 
-The development launcher reads tracked Python files from the pinned Hermes Git revision and verifies their blob IDs. The agent test uses a scripted provider transport, a fixed synthetic context window and a dedicated memory manager. It does not use existing user conversations, gateway accounts or service credentials.
+The turn harness uses its own .contained-turn314 directory and copies Python 3.14.9 from the local uv runtime for pinned Pydantic compatibility. The development launcher reads tracked Python files from the pinned Hermes Git revision and verifies their blob IDs. The agent test uses a scripted provider transport, a fixed synthetic context window and a dedicated memory manager. It does not use existing user conversations, gateway accounts or service credentials.
 
 The jarvis_transform tool returns unverified proposals. The trusted batch adapter requires explicit one-to-one column maps and an independent expected record for every row. It accepts CSV and JSON inputs up to 128 rows and 65536 characters. If a row fails verification the adapter withholds the entire batch.
 
-The soak runs four concurrent callers for two minutes, rotating sessions and exercising delegation hooks, tool calls and recall. It records Python worker handles, thread count and working set in .contained-dev/state/soak.json. It checks SQLite integrity, a 512-request floor, a final handle increase of at most 32 and a sampled working set increase below 64 MiB. It excludes child process memory and does not replace overnight endurance testing.
+The soak runs four concurrent callers for five minutes, rotating sessions and exercising delegation hooks, tool calls and recall. It records Python worker handles, thread count and working set in .contained-dev/state/soak.json. It checks SQLite integrity, a 512-request floor, a final handle increase of at most 32 and a sampled working set increase below 64 MiB. It samples the Letta Node worker separately with a 128 MiB growth limit. These measurements do not replace overnight endurance testing.
+
+
+## Independent replay and recovery
+
+The nightly verifier evaluates candidate checklists on eight additional cases per workflow after proposal selection. Compound errors include reordered rows, extra fields, JSON boolean versus integer values, changed IDs and additional ZIP members. These challenges do not select proposals. They test whether a proposal improves accuracy, rejects invalid cases, accepts the clean case and asks for review when a required observation is missing. The dashboard keeps these results separate from the four original controls. No automatic deployment is enabled.
+
+The contained backup drill stores the synthetic profile's memory files, sessions, skills, SOUL.md when present, agent ID, sleep database, feature configuration and pinned Hermes revision. The archive carries per-file hashes. Restoration checks a separate digest and refuses an existing target. Environment files, live credentials, installed software and production services are outside the drill. Restore only trusted archives. A digest detects corruption and does not authenticate an untrusted sender.
+
+### Live local turn
+
+    python -I contained.py dev live
+
+This stages an isolated Python 3.14 profile under D:/Jarvis-Hermes-Dev314 and verifies the pinned CPU runtime and Qwen weights. The Hermes conversation loop and tool dispatcher run against the local Letta adapter. A constrained transport uses Qwen to extract a lookup term and answer from the tool response. The host controls the tool choice, permits one retry with the original question and checks the answer against a randomly selected synthetic fact. This is a targeted integration test, not a drop-in provider for unrestricted conversations.
+
+The Evolution viewer shows aggregate statistics for the latest development load check separately from dated sleep cycles. Its completion marker covers load assertions only. The full integration check also requires database integrity and recovery to pass.

@@ -8,31 +8,36 @@ import io
 
 CACHE=Path(__file__).parent/".hermes-wheels"
 LOCK="D:/AI_JARVIS/Hermes/hermes-agent/uv.lock"
-NAMES={"requests","python-dotenv","psutil","idna","certifi","urllib3","charset-normalizer"}
+NAMES={"snowballstemmer","httpx","httpcore","h11","anyio","typing-extensions","requests","python-dotenv","psutil","idna","certifi","urllib3","charset-normalizer"}
 
 
-def wheels():
+TURN={"pydantic","pydantic-core","typing-inspection","annotated-types"}
+
+
+def wheels(names):
     source=Path(LOCK).read_bytes().replace(b"\r\n",b"\n")
     if hashlib.sha256(source).hexdigest()!="b2809c540cc550b192e2112c415183e559ce7472bea6f0be61238c3830aa4dea":
         raise ValueError("unexpected dependency lock")
     found=set()
     for p in tomllib.loads(source.decode())["package"]:
-        if p["name"] not in NAMES:
+        if p["name"] not in names:
             continue
         for w in p.get("wheels",[]):
             url=w["url"]
-            if url.startswith("https://files.pythonhosted.org/") and url.endswith(("py3-none-any.whl","cp37-abi3-win_amd64.whl")):
+            if "cp314-cp314" in url and p["name"]!="pydantic-core":
+                continue
+            if url.startswith("https://files.pythonhosted.org/") and url.endswith(("py3-none-any.whl","cp37-abi3-win_amd64.whl","cp314-cp314-win_amd64.whl")):
                 found.add(p["name"])
                 yield url,CACHE/url.split("/")[-1],w["hash"].split(":")[1]
                 break
-    if found!=NAMES:
-        raise ValueError(NAMES-found)
+    if found!=names:
+        raise ValueError(names-found)
 
 
 def install(root=None):
     if root is None:
         CACHE.mkdir(exist_ok=True)
-    for url,path,digest in wheels():
+    for url,path,digest in wheels(NAMES|TURN if root is None or root.name in (".contained-turn314","Jarvis-Hermes-Dev314") else NAMES):
         if root is None and not path.exists():
             with urllib.request.urlopen(url,timeout=20) as resp:
                 data=resp.read(5000000)

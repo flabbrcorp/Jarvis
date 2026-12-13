@@ -266,6 +266,11 @@ def render(report):
     lines.extend(["","## Local research sources",""])
     for src in report["sources"]:
         lines.append("- "+src["source"]+" ("+src["digest"]+") — "+src["excerpt"])
+    if "challenge" in report:
+        score=report["challenge"]
+        lines.extend(["","## Independent replay",
+                      f"Unseen cases · current {score['before']}/{score['total']} · candidate {score['after']}/{score['total']}",
+                      "Eligible for review only." if score["eligible"] else "Withheld after independent replay."])
     if "follow_up" in report:
         follow=report["follow_up"]
         lines.extend(["","## Follow-up · "+follow["status"],""])
@@ -278,6 +283,9 @@ def render(report):
 
 
 def review_trial(engine,report,model,flags):
+    if engine.flags.get("benchmarks") and report.get("checks") and report.get("trial",{}).get("proposal"):
+        from blind_checks import challenge
+        challenge(report)
     try:
         follow_up(engine,report,model,flags)
     except (ValueError,RuntimeError,TimeoutError,KeyError,sqlite3.Error,subprocess.TimeoutExpired):

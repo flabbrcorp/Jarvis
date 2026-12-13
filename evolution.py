@@ -49,12 +49,13 @@ def baseline(folder):
         return None
 
 
-def results(reports):
+def results(reports, *, unseen=False):
     measured=[]
     for name,report in reports.items():
         if not report:
             continue
-        scores=re.search(r"^Fixed controls · current (\d+)/(\d+) · candidate (\d+)/(\d+)$",report.replace("\r",""),re.M)
+        prefix="Unseen cases" if unseen else "Fixed controls"
+        scores=re.search("^"+prefix+r" · current (\d+)/(\d+) · candidate (\d+)/(\d+)$",report.replace("\r",""),re.M)
         if scores:
             before,total,after,denom=map(int,scores.groups())
             if total==denom and max(before,after)<=total:
@@ -62,11 +63,32 @@ def results(reports):
     return measured
 
 
+def development():
+    """Expose aggregate test metrics only. Never return prompts or raw logs."""
+    folder=BASE/".contained-dev"/"state"
+    try:
+        data=json.loads(read(folder/"soak.json"))
+        last=data[-1]
+        fields=("seconds","requests","handles","node_bytes","working_set")
+        if not all(type(last.get(k)) in (float,int) and 0<=last[k]<10**13 for k in fields):
+            return None
+        stats={k:last[k] for k in fields}
+        summary=folder/"soak-summary.json"
+        stats["completed"]=False
+        if read(summary) and summary.stat().st_mtime_ns>=(folder/"soak.json").stat().st_mtime_ns:
+            check=json.loads(read(summary))
+            stats["completed"]=check.get("calls")==last["requests"] and check.get("seconds")==last["seconds"]
+        stats["updated"]=datetime.fromtimestamp((folder/"soak.json").stat().st_mtime).isoformat(timespec="seconds")
+        return stats
+    except (OSError,ValueError,TypeError,AttributeError,IndexError,KeyError):
+        return None
+
+
 def snapshot(day):
     days=sorted([p.name[7:17] for p in BASE.glob(".night-*.json")
                  if re.fullmatch(r"\.night-\d{4}-\d{2}-\d{2}\.json",p.name)],reverse=True)
     if not days:
-        return {"days":[]}
+        return {"days":[],"development":development()}
     day=day if day in days else days[0]
     name="night-"+day
     state=json.loads(read(BASE/("."+name+".json")))
@@ -77,11 +99,11 @@ def snapshot(day):
     for topic,report in reports.items():
         if report.startswith("Model: "):
             routes[topic]=report.splitlines()[0][7:160]
-    return dict(days=days,day=day,status=state["status"],updated=state["updated"],
+    return dict(days=days,day=day,development=development(),status=state["status"],updated=state["updated"],
                 age=int((now-datetime.fromisoformat(state["updated"])).total_seconds()),
                 ended=now>=datetime.fromisoformat(state["end"]),start=state["start"],end=state["end"],
                 primary=state.get("primary","Local"),fallback=state.get("fallback","—"),
-                routes=routes,ready=read(folder/"ready.txt"),baseline=baseline(folder),scores=results(reports),
+                routes=routes,ready=read(folder/"ready.txt"),baseline=baseline(folder),scores=results(reports),unseen=results(reports,unseen=True),
                 reports=reports)
 
 

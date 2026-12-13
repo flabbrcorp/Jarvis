@@ -21,7 +21,8 @@ p{margin:6px 0;color:#abc0cf}progress{accent-color:#62dec5;width:100%;height:12p
 </div>
 <p id="capture"></p>
 <p id="skills"></p>
-<div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><p id="summary"></p><div id="list"></div>
+<div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><p id="summary"></p><p id="unseen"></p><div id="list"></div>
+<div id="devpanel" hidden><h2>Development · latest stability test</h2><p id="devsummary"></p><small id="devstamp"></small></div>
 <footer>Read-only · This computer only · Refreshes every 5 seconds<br>Watcher updates about every 30 seconds between tasks. Reports appear when each investigation finishes. Model hypotheses are unverified.</footer></main>
 <script>
 const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
@@ -32,6 +33,12 @@ async function update(){
  try{
  const res=await fetch("/status?"+el("date").value,{cache:"no-store"});if(!res.ok)throw Error();
  const data=await res.json();if(id!==requested)return;
+ const d=data.development;
+ el("devpanel").hidden=!d;
+ if(d){
+   put("devsummary",d.requests.toLocaleString()+" tool requests · "+Math.round(d.seconds)+" s · Python "+Math.round(d.working_set/1048576)+" MiB · Node "+Math.round(d.node_bytes/1048576)+" MiB");
+   put("devstamp",(d.completed?"Load checks passed":"Last sample · completion unconfirmed")+" · "+d.updated.replace("T"," "));
+ }
  if(!data.days.length){put("state","No lab runs yet");put("live","Waiting");return}
  if(historyKey!==data.days.join()){historyKey=data.days.join();let prev=el("date").value;
  el("date").replaceChildren(new Option("Latest · "+data.days[0],""),...data.days.map(d=>new Option(d,d)));el("date").value=prev}
@@ -43,6 +50,8 @@ async function update(){
  put("held",stats?stats.hits+" / "+stats.total:"—");put("sims",stats?.simulations??"—");
  const scores=data.scores||[],sum=k=>scores.reduce((n,t)=>n+t[k],0);
  put("summary",scores.length?"Fixed controls · baseline "+sum("before")+"/"+sum("total")+" → proposed "+sum("after")+"/"+sum("total")+" · review only":"No overnight control results yet.");
+ const unseen=data.unseen||[],sumNew=k=>unseen.reduce((n,t)=>n+t[k],0);
+ put("unseen",unseen.length?"Independent replay · baseline "+sumNew("before")+"/"+sumNew("total")+" → proposed "+sumNew("after")+"/"+sumNew("total")+" · "+unseen.length+" workflows tested":"");
  const total=Object.values(data.reports).filter(Boolean).length;
  const stale=!data.ended&&total<4&&data.age>(data.status.startsWith("Investigating")?240:100);
  el("live").className=stale?"warn":"";put("live",stale?"●  Watcher update overdue":(data.ended?"Archived":"●  Connected")+" · "+new Date().toLocaleTimeString());

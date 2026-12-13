@@ -3,7 +3,7 @@ import ctypes as c
 import os
 base = Path.cwd()
 out = base/"state/result.txt"
-if __name__ != "__main__" or not __debug__ or base.name not in {".contained-lab", ".contained-dev"}:
+if __name__ != "__main__" or not __debug__ or base.name not in {".contained-lab", ".contained-dev", ".contained-turn314","Jarvis-Hermes-Dev314"}:
     raise RuntimeError("Use contained.py")
 token = c.c_void_p()
 assert c.windll.advapi32.OpenProcessToken(c.c_void_p(-1),8,c.byref(token))
@@ -14,7 +14,8 @@ assert flag.value == 1
 c.windll.kernel32.CloseHandle(token)
 assert Path(os.environ["HERMES_HOME"]) == base/"state/hermes"
 assert Path(os.environ["LETTA_LOCAL_BACKEND_DIR"]) == base/"state/letta/local"
-for probe in [base.parent/"hermes.lock",Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state")]:
+checkout=Path((base/".jarvis-dev").read_text()) if base.name=="Jarvis-Hermes-Dev314" else base.parent
+for probe in [checkout/"hermes.lock",Path("D:/AI_JARVIS/ollama-models/blobs"),Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state")]:
     try:
         probe.stat()
     except PermissionError:
@@ -29,9 +30,8 @@ import threading
 import json
 import uuid
 import traceback
-import hashlib
+from recovery import save,restore
 import shutil
-import zipfile
 from contextlib import closing
 sys.path.insert(0,str(base))
 from letta_provider import LettaMemory
@@ -102,25 +102,23 @@ def recovery_drill(marker,flags):
     scratch=state/("restore-"+marker)
     scratch.mkdir()
     try:
-        target=scratch/"state"
+        restored=scratch/"restored"
+        target=restored/"state"
         backup=state/"memory-backup"
         backup.mkdir(exist_ok=True)
         archive=backup/(marker+".zip")
-        with zipfile.ZipFile(archive,"x",compression=zipfile.ZIP_DEFLATED) as z:
-            for item in (state/"sleep.sqlite",state/"agent-id",*(state/"letta").rglob("*")):
-                if item.is_file():
-                    z.write(item,item.relative_to(state))
-        checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
-        archive.with_suffix(".sha256").write_text(checksum)
-        if hashlib.sha256(archive.read_bytes()).hexdigest()!=archive.with_suffix(".sha256").read_text():
-            raise ValueError("backup checksum mismatch")
-        shutil.unpack_archive(archive,target)
-        engine=Sleep(target/"sleep.sqlite",flags)
+        digest=save(base,archive)
+        restore(archive,restored,digest)
+        assert (restored/"hermes.lock").read_bytes()==(base/"hermes.lock").read_bytes()
+        recovered=json.loads((restored/"features.json").read_text())
+        recovered.update(json.loads((restored/"intelligence.json").read_text()))
+        assert recovered==flags
+        engine=Sleep(target/"sleep.sqlite",recovered)
         with closing(engine.connect()) as db:
             assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
         assert engine.checklist("argus","deliver")==["checksum_matches"]
         check_skill(engine)
-        agent=Agent(scratch)
+        agent=Agent(restored)
         try:
             provider=LettaMemory(agent)
             provider.initialize("fixture",hermes_home=agent.home)
@@ -137,6 +135,8 @@ def endurance(manager,provider,marker):
     from concurrent.futures import ThreadPoolExecutor
     start=time.monotonic()
     samples=[]
+    timings=[]
+    node=c.c_void_p(int(provider.backend.proc._handle))
     def trial(i):
         row={"person":f" Name   {i} ","ref":f" aB{i} "}
         result=json.loads(manager.handle_tool_call("jarvis_transform",dict(workflow="normalize_record",record=row)))
@@ -146,14 +146,17 @@ def endurance(manager,provider,marker):
         assert c.windll.kernel32.GetProcessHandleCount(c.c_void_p(-1),c.byref(count))
         mem=(c.c_size_t*16)()
         assert c.windll.psapi.GetProcessMemoryInfo(c.c_void_p(-1),c.byref(mem),c.sizeof(mem))
-        samples.append(dict(seconds=round(time.monotonic()-start,2),requests=n,
+        child=(c.c_size_t*16)()
+        assert c.windll.psapi.GetProcessMemoryInfo(node,c.byref(child),c.sizeof(child))
+        samples.append(dict(seconds=round(time.monotonic()-start,2),requests=n,node_bytes=child[2],
                             handles=count.value,working_set=mem[2],threads=threading.active_count()))
         (base/"state/soak.json").write_text(json.dumps(samples))
     assert manager.has_tool("jarvis_transform")
     assert "letta_remember" in manager.build_system_prompt()
     n=0
     with ThreadPoolExecutor(max_workers=4) as pool:
-        while time.monotonic()-start<120:
+        while time.monotonic()-start<300:
+            tick=time.monotonic()
             session=f"replay{n}"
             manager.on_session_switch(session,parent_session_id="fixture")
             assert provider.session_id==session
@@ -161,9 +164,14 @@ def endurance(manager,provider,marker):
             list(pool.map(trial,range(n,n+16)))
             manager.on_delegation("normalize","completed",child_session_id=session+"child")
             assert marker in manager.prefetch_all(marker,session_id=session)
+            if n%256==0:
+                manager.sync_all(session,"batch complete",session_id=session)
+                assert manager.flush_pending(timeout=15)
+                assert "batch complete" in provider.prefetch(session)
             manager.on_session_end([])
             assert manager.flush_pending(timeout=5)
             n+=16
+            timings.append(time.monotonic()-tick)
             if not samples or time.monotonic()-start-samples[-1]["seconds"]>=10:
                 sample(n)
             time.sleep(0.1)
@@ -172,6 +180,12 @@ def endurance(manager,provider,marker):
         assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
     assert n>=512 and samples[-1]["handles"]<=samples[0]["handles"]+32
     assert max(s["working_set"] for s in samples)<samples[0]["working_set"]+64*1024**2
+    assert max(s["node_bytes"] for s in samples)<samples[0]["node_bytes"]+128*1024**2
+    (base/"state/soak-summary.json").write_text(json.dumps(dict(
+        seconds=samples[-1]["seconds"],calls=n,batches=len(timings),
+        p95_batch_seconds=sorted(timings)[int(.95*len(timings))],
+        peak_node=max(s["node_bytes"] for s in samples),
+        peak_python=max(s["working_set"] for s in samples))))
 
 
 
@@ -283,10 +297,10 @@ def exercise():
 
 
 try:
-    if base.name==".contained-dev":
+    if base.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314"):
         from run_agent import AIAgent
         from agent.conversation_loop import run_conversation
-    if sys.argv[1:]==["turn"]:
+    if sys.argv[1:] in (["turn"],["live"]):
         from agent.memory_manager import MemoryManager
         from agent_turn import exercise_turn
         encoder=None
@@ -295,8 +309,12 @@ try:
             manager=MemoryManager()
             manager.add_provider(LettaMemory(backend))
             assert manager.initialize_for_agent(session_id="turn",hermes_home=str(backend.home))
-            exercise_turn(manager)
-            out.write_text("PASS: Hermes agent turn")
+            model=None
+            if sys.argv[1:]==["live"]:
+                from dream_worker import Model
+                model=Model(base)
+            exercise_turn(manager,model)
+            out.write_text("PASS: Hermes agent turn"+(" with local Qwen" if model else ""))
         finally:
             manager.shutdown_all()
             backend.close()

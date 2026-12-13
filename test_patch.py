@@ -75,3 +75,18 @@ class PatchTests(unittest.TestCase):
             self.assertIn("reason",route("csv_export",lambda:"fake-test-only",conn))
         conn.side_effect=TimeoutError()
         self.assertIn("reason",route("csv_export",lambda:"fake-test-only",conn))
+
+    def test_load_panel_ignores_stale_results_and_raw_logs(self):
+        folder=self.root/".contained-dev/state"
+        folder.mkdir(parents=True)
+        sample=dict(seconds=300.1,requests=4096,handles=185,node_bytes=200000000,
+                    working_set=300000000,prompt="must stay private")
+        (folder/"soak.json").write_text(json.dumps([sample]))
+        (folder/"soak-summary.json").write_text(json.dumps(dict(seconds=300.1,calls=128)))
+        data=evolution.snapshot("")["development"]
+        self.assertNotIn("prompt",data)
+        self.assertFalse(data["completed"])
+        (folder/"soak-summary.json").write_text(json.dumps(dict(seconds=300.1,calls=4096)))
+        self.assertTrue(evolution.development()["completed"])
+        (folder/"soak.json").write_text("[")
+        self.assertIsNone(evolution.development())

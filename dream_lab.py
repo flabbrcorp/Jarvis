@@ -20,6 +20,10 @@ def verify(path, digest):
 
 def prepare(mode,*,secondary=False):
     root=stage(mode,secondary=secondary)
+    return stage_model(root)
+
+
+def stage_model(root):
     archive=BASE/".inference.zip"
     verify(archive,BUILD)
     runtime=root/"inference"
@@ -36,7 +40,7 @@ def prepare(mode,*,secondary=False):
         verify(temp,MODEL)
         temp.replace(weights)
     verify(weights,MODEL)
-    for name in ("dream_worker.py","investigation.py","dreams.json","night_cases.py"):
+    for name in ("dream_worker.py","investigation.py","dreams.json","night_cases.py","blind_checks.py"):
         shutil.copyfile(BASE/name,root/name)
     return root
 

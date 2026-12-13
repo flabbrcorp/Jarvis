@@ -105,14 +105,16 @@ def launch(root, exe, args, timeout=24, cancel=None):
         acl(root,"/remove:g",principal)
 
 
-def stage(mode,*,secondary=False):
+def stage(mode,*,secondary=False,turn=False):
     if mode not in ("dev","lab") or BASE.drive.upper() != "C:":
         raise ValueError("invalid environment")
-    root = BASE / (".contained-"+mode)
+    if turn and mode!="dev":
+        raise ValueError("turn requires dedicated dev storage")
+    root = BASE / (".contained-turn314" if turn else ".contained-"+mode)
     if secondary:
         if mode!="dev":
             raise ValueError("secondary storage is development only")
-        root=Path("D:/Jarvis-Offline-Dev")
+        root=Path("D:/Jarvis-Hermes-Dev314" if turn else "D:/Jarvis-Offline-Dev")
     if root.resolve()!=root or root.is_junction():
         raise RuntimeError("invalid root")
     if secondary:
@@ -127,6 +129,10 @@ def stage(mode,*,secondary=False):
         if path.is_junction() or path.is_symlink() or path.is_file() and path.stat().st_nlink>1:
             raise RuntimeError("linked file")
     py = Path(sys.base_prefix)
+    if turn:
+        py=Path.home()/"AppData/Roaming/uv/python/cpython-3.14.9-windows-x86_64-none"
+        if not (py/"python314.dll").is_file():
+            raise RuntimeError("turn requires an isolated copy of Python 3.14.9")
     for pattern in ("python.exe","*.dll"):
         for file in py.glob(pattern):
             shutil.copyfile(file,root/file.name)
@@ -135,7 +141,7 @@ def stage(mode,*,secondary=False):
             shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
                 "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
     for filename in ("integration.py","sleep_cycle.py","features.json","recall.py","experience.py",
-                     "intelligence.json","learned_skills.py"):
+                     "intelligence.json","learned_skills.py","hermes.lock","recovery.py"):
         shutil.copyfile(BASE/filename,root/filename)
 
     return root
@@ -169,7 +175,7 @@ def dependencies(root):
     import json
     for name in ("semantic.py","recall_benchmark.py","skill_batch.py","agent_turn.py"):
         shutil.copyfile(BASE/name,root/name)
-    if json.loads((root/"intelligence.json").read_text())["semantic"]:
+    if root.name not in (".contained-turn314","Jarvis-Hermes-Dev314") and json.loads((root/"intelligence.json").read_text())["semantic"]:
         stage_encoder(root)
     import hashlib
     src=Path("D:/AI_JARVIS/Integrations")
@@ -208,11 +214,16 @@ def dependencies(root):
 
 if __name__ == "__main__":
     soak=sys.argv[1:]==["dev","soak"]
-    turn=sys.argv[1:]==["dev","turn"]
+    live=sys.argv[1:]==["dev","live"]
+    turn=live or sys.argv[1:]==["dev","turn"]
     if len(sys.argv)!=2 and not (soak or turn):
         raise ValueError("expected dev, lab, dev turn or dev soak")
-    root = stage(sys.argv[1])
+    root = stage(sys.argv[1],turn=turn,secondary=live)
+    if live:
+        sys.path.insert(0,str(BASE))
+        from dream_lab import stage_model
+        stage_model(root)
     dependencies(root)
     args=["-I","-S","-B","integration.py"]
-    launch(root,root/"python.exe",args+sys.argv[2:],timeout=360 if soak else 180)
+    launch(root,root/"python.exe",args+sys.argv[2:],timeout=540 if soak else 300 if live else 180)
     print((root/"state/result.txt").read_text())
