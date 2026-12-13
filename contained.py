@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 P = C.c_void_p
@@ -36,7 +37,7 @@ def check(ok):
         raise C.WinError(C.get_last_error())
 
 
-def launch(root, exe, args, timeout=24):
+def launch(root, exe, args, timeout=24, cancel=None):
     if C.sizeof(Startup) != 112:
         raise RuntimeError("Windows x64 required")
     sid = P()
@@ -77,9 +78,17 @@ def launch(root, exe, args, timeout=24):
         handle = P(pi.process)
         check(kernel.AssignProcessToJobObject(job,handle))
         check(kernel.ResumeThread(P(pi.thread)) != -1)
-        if kernel.WaitForSingleObject(handle, timeout*1000):
-            kernel.TerminateProcess(handle,1)
-            raise TimeoutError("contained worker timed out")
+        deadline=time.monotonic()+timeout
+        while True:
+            status=kernel.WaitForSingleObject(handle,1000)
+            if status == 0:
+                break
+            if status != 258:
+                raise C.WinError(C.get_last_error())
+            if cancel and cancel():
+                raise InterruptedError("computer no longer idle")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("contained worker timed out")
         status = D()
         check(kernel.GetExitCodeProcess(handle,ref(status)))
         if status.value:

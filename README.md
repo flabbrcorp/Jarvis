@@ -63,3 +63,22 @@ Role is failure, correction or holdout. Outcome is pass or reject. Identical rep
     {"worker":"argus","workflow":"export_bundle","observed":{"checksum_matches":false}}
 
 The host may attach sleep and worker_id to the staged provider backend and call review_result. Advice is read from current validated evidence, never parsed from conversation text. The contained integration runs an independent cycle using its own state, stores a synthetic summary through the Letta adapter, restarts and tests a fresh corrupted delivery. It does not install an overnight service.
+
+## Offline AI investigations
+
+The AI worker is opt-in and runs only in the Windows AppContainer. Its three switches in dreams.json control model reflection, local research and generated trials. A separate host watcher can start one investigation after 30 idle minutes and at most one per hour. It cancels the Windows job when the existing dream-stage resource check stops passing. No task or service is registered.
+
+Use the pinned Windows x64 CPU archive from [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171), named llama-b13171-bin-win-cpu-x64.zip, as .inference.zip in this checkout. The host verifies the SHA-256 digests in dream_lab.py before using it or the local Qwen3.5 4B GGUF. The model is copied once per environment. Allow about 3 GB per environment. The process uses two CPU threads and no GPU layers. It does not call Ollama or an online model.
+
+    python -B dream_lab.py lab demo
+    python -B dream_lab.py lab review
+    python -B dream_lab.py lab again
+    python -B dream_lab.py lab watch
+
+Demo adds synthetic export receipts. Review processes the first uncached corrected workflow in the contained database. Again regenerates the first workflow with a different seed. Submit accepts a JSON array of up to 32 synthetic verifier receipts on stdin in the record format above. The ordinary simulator database and contained database are intentionally separate. Stop watch with Ctrl+C before another command in that environment.
+
+The worker reads up to two corrected cases from the latest 12 non-holdout receipts. It proposes a hypothesis and question, retrieves relevant Python docstrings and lab contract excerpts and can suggest a follow-up experiment. Source fingerprints describe the excerpts. Word overlap is a retrieval filter, not proof that the answer is correct. This is an offline library, not unrestricted web research.
+
+For export_bundle the model chooses mutations and bounded payload strings. A Python verifier checks the actual contents of generated in-memory ZIPs. Up to three distinct trials can use previous results. A separate search compares checklists on four fixed controls. For other workflows the model can generate a scenario and omit or invert a known field. Without an independent verifier its outcome remains unknown. No generated text is executed. Hypotheses, control results and proposals are separate from training receipts and never auto-promoted.
+
+See .contained-lab/state/investigation.md for the last investigation and morning.md for the combined report. A later run of contained.py refreshes the baseline morning report separately. Model weights, prompts, state and reports are excluded from Git. The 175-second job budget includes at most five model calls of up to 30 seconds each. No live desktop assistant is connected.
