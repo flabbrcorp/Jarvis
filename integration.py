@@ -47,6 +47,9 @@ def check_skill(engine):
         expected={"name":"Mira Sun","code":"WER"}
         assert Recorder(engine).run_transform("argus","normalize_record",
             {"person":"  Mira    Sun ","ref":" wEr "},unexpected,expected)==(expected,"learned")
+        if engine.flags.get("transfer"):
+            assert Recorder(engine).run_transform("argus","directory_import",
+                {"person":"  Mira    Sun ","ref":" wEr "},unexpected,expected)==(expected,"transferred")
 
 
 class Agent:

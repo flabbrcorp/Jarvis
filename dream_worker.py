@@ -57,7 +57,9 @@ def run(root):
     if set(flags)!={"ai_reflection","research","dreaming"} or not all(type(v) is bool for v in flags.values()):
         raise ValueError("invalid dream switches")
     state=root/"state"
-    engine=Sleep(state/"sleep.sqlite",json.loads((root/"features.json").read_text()))
+    features=json.loads((root/"features.json").read_text())
+    features.update(json.loads((root/"intelligence.json").read_text()))
+    engine=Sleep(state/"sleep.sqlite",features)
     if not all(engine.flags[k] for k in ("reflection","memory","learning","consolidation")) or not flags["ai_reflection"]:
         return "Reflection disabled"
     if "submit" in sys.argv[1:]:
@@ -77,13 +79,15 @@ def run(root):
             continue
         with closing(engine.connect()) as db:
             count=db.execute("SELECT count(*) FROM experience WHERE owner=? AND workflow=?",(owner,task)).fetchone()[0]
-        key=sha256(json.dumps([owner,task,pairs,engine.checklist(owner,task),flags,count],sort_keys=True).encode()).hexdigest()
+        key=sha256(json.dumps([owner,task,pairs,engine.checklist(owner,task),flags,count,features["follow_up"]],sort_keys=True).encode()).hexdigest()
         with closing(engine.connect()) as db:
             cached=db.execute("SELECT data FROM investigations WHERE key=?",(key,)).fetchone()
         if cached and "again" not in sys.argv:
             continue
         seed=json.loads(cached[0])["seed"]+5 if cached else 17
         report=summarize(engine,owner,task,Model(root),flags,seed=seed)
+        from investigation import review_trial
+        review_trial(engine,report,Model(root),flags)
         if evidence(engine,owner,task)!=pairs or engine.checklist(owner,task)!=report["checks"]:
             raise RuntimeError("evidence changed during reflection")
         with closing(engine.connect()) as db,db:

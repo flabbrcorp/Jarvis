@@ -24,10 +24,29 @@ def record(row):
     return row
 
 
+JOIN = {"space":" ","dash":"-","slash":"/","comma":", "}
+
+
+def expressions(source):
+    for field,value in source.items():
+        for op,fn in OPS.items():
+            yield [field,op],fn(value)
+        for other,right in source.items():
+            if field==other or not value.strip() or not right.strip():
+                continue
+            for sep,delimiter in JOIN.items():
+                joined=value.strip()+delimiter+right.strip()
+                for op in ("copy","upper","lower"):
+                    yield [field,op,sep,other],OPS[op](joined)
+
+
 def candidates(source,target):
-    return {dest:sorted([field,op] for field,value in source.items()
-                         for op,fn in OPS.items() if fn(value)==expected)
-            for dest,expected in target.items()}
+    matches={dest:[] for dest in target}
+    for expr,value in expressions(source):
+        for dest,expected in target.items():
+            if value==expected:
+                matches[dest].append(expr)
+    return {k:sorted(v) for k,v in matches.items()}
 
 
 def infer(rows):
@@ -133,12 +152,28 @@ class Skills:
         program=json.loads(recipe)
         if sorted(source)!=inputs or sorted(program)!=outputs:
             return None
-        result={}
-        for dest,(field,op) in program.items():
-            if field not in source or op not in OPS:
-                return None
-            result[dest]=OPS[op](source[field])
+        values={tuple(expr):value for expr,value in expressions(source)}
+        result={dest:values.get(tuple(expr)) for dest,expr in program.items()}
+        if any(v is None or len(v)>512 for v in result.values()):
+            return None
         return record(result)
+
+    def transfer(self,worker,task,source,expected):
+        """Reuse only a unique verified output from another workflow with the same contract."""
+        if not self.enabled("reflection","improvement","apply_skills") or not self.engine.flags.get("transfer"):
+            return None
+        signature=json.dumps([sorted(record(source)),sorted(record(expected))])
+        with closing(self.engine.connect()) as db:
+            if db.execute("SELECT 1 FROM programs WHERE task=? AND (owner=? OR ?)",
+                          (label(task),label(worker),self.engine.flags["sharing"])).fetchone():
+                return None
+            tasks=db.execute("""SELECT DISTINCT task FROM programs WHERE signature=? AND status='validated'
+                          AND (owner=? OR ?) ORDER BY task LIMIT 17""",
+                          (signature,worker,self.engine.flags["sharing"])).fetchall()
+        if not tasks or len(tasks)>16:
+            return None
+        outputs=[self.apply(worker,name,source) for name, in tasks]
+        return outputs[0] if all(value==expected for value in outputs) else None
 
     def suspend(self,worker,task):
         with closing(self.engine.connect()) as db,db:

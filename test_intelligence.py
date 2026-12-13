@@ -94,3 +94,22 @@ class IntelligenceTests(unittest.TestCase):
         self.assertIn("feline",index.search("cat"))
         self.assertNotIn("railway",index.search("cat"))
         self.assertFalse(index.search("unrelated"))
+
+    def test_join_and_transfer(self):
+        from experience import Recorder
+        self.flags["transfer"]=True
+        for i,text in enumerate(("aB","bC","cD","dE")):
+            self.skills.observe("forge","sku",{"zone":" us ","id":text},
+                                {"label":"US-"+text.upper()},holdout=i>=2)
+        self.engine.cycle()
+        row={"zone":" uk ","id":"gH"}
+        expected={"label":"UK-GH"}
+        self.assertEqual(self.skills.apply("argus","sku",row),expected)
+        recorder=Recorder(self.engine)
+        self.assertEqual(recorder.run_transform("argus","catalog",row,None,expected),(expected,"transferred"))
+        self.assertIsNone(self.skills.transfer("argus","catalog",row,{"label":"wrong"}))
+        self.assertIsNone(self.skills.transfer("argus","catalog",{"zone":"","id":"x"},expected))
+        self.flags["sharing"]=False
+        self.assertIsNone(self.skills.transfer("argus","catalog",row,expected))
+        self.flags["transfer"]=False
+        self.assertIsNone(self.skills.transfer("forge","catalog",row,expected))

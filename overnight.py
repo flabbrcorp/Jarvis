@@ -62,7 +62,7 @@ def main(day,check=False):
             temp.replace(target)
             args.append("routed")
         launch(root,root/"python.exe",args,
-               timeout=175,cancel=cancel)
+               timeout=235,cancel=cancel)
 
     invoke("check")
     if check:

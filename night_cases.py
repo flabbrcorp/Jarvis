@@ -151,7 +151,7 @@ if __name__=="__main__":
     sys.path.insert(0,str(root))
     from dream_worker import Model,check_boundary
     check_boundary(root)
-    from investigation import render
+    from investigation import render,review_trial
     from sleep_cycle import Sleep
     folder=root/"state"/sys.argv[1]
     folder.mkdir(exist_ok=True)
@@ -181,6 +181,9 @@ if __name__=="__main__":
             model=Model(root)
             provider="Local Qwen 3.5 4B ("+route["reason"]+")"
         result=experiment(engine,topic,model,flags,int(sys.argv[3]))
+        review_trial(engine,result,Model(root),flags)
+        if result.get("follow_up",{}).get("revision"):
+            result["follow_up"]["status"]+=" · local Qwen"
         draft=folder/(topic+".tmp")
         draft.write_text("Model: "+provider+"\n\n"+render(result),encoding="utf8")
         draft.replace(folder/(topic+".md"))

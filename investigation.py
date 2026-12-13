@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import zipfile
 
 from sleep_cycle import decision, label
@@ -214,4 +215,73 @@ def render(report):
     lines.extend(["","## Local research sources",""])
     for src in report["sources"]:
         lines.append("- "+src["source"]+" ("+src["digest"]+") — "+src["excerpt"])
+    if "follow_up" in report:
+        follow=report["follow_up"]
+        lines.extend(["","## Follow-up · "+follow["status"],""])
+        for section in ("revision","interpretation"):
+            for key,value in follow.get(section,{}).items():
+                lines.append("- "+key.replace("_"," ").capitalize()+" — "+value)
+        for ref in follow.get("sources",[]):
+            lines.append("- "+ref["source"]+" ("+ref["digest"]+") — "+ref["excerpt"])
     return "\n".join(lines)+"\n"
+
+
+def review_trial(engine,report,model,flags):
+    try:
+        follow_up(engine,report,model,flags)
+    except (ValueError,RuntimeError,TimeoutError,KeyError,sqlite3.Error,subprocess.TimeoutExpired):
+        report["follow_up"]={"status":"incomplete · original replay retained"}
+
+
+def follow_up(engine,report,model,flags):
+    """One bounded postmortem. Generated text never enters skill or receipt tables."""
+    if not engine.flags.get("follow_up") or not flags.get("ai_reflection"):
+        return
+    owner,task=label(report["owner"]),label(report["workflow"])
+    trial=report.get("trial",{})
+    facts={k:trial[k] for k in ("current","verified","observed","control_failures") if k in trial}
+    with closing(engine.connect()) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS inquiries(
+            seq INTEGER PRIMARY KEY, owner TEXT, task TEXT, question TEXT, data TEXT, created TEXT,
+            UNIQUE(owner,task,question))""")
+        prior=db.execute("SELECT question FROM inquiries WHERE owner=? AND task=? ORDER BY seq DESC LIMIT 3",
+                         (owner,task)).fetchall()
+    prompt=("Reconsider this unverified hypothesis about "+task+": "+
+            json.dumps(report["reflection"])[:450]+". Independent observations: "+json.dumps(facts)[:800]+
+            ". Unknown means no independent verdict. Consider a different cause, a counterexample, or a limitation. "
+            "Write a revised tentative hypothesis and a new freely chosen research question. "
+            "Avoid repeating these prior questions: "+json.dumps(prior)[:550])
+    revision=model(prompt,REFLECT,report["seed"]+20)
+    question=revision["question"].strip()
+    if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ,'-]{6,170}[.?]",revision[k])
+           for k in ("question","hypothesis")):
+        raise ValueError("invalid reflection")
+    key=" ".join(question.casefold().rstrip("?.").split())
+    with closing(engine.connect()) as db:
+        seen=db.execute("SELECT 1 FROM inquiries WHERE owner=? AND task=? AND question=?",
+                        (owner,task,key)).fetchone()
+    if seen or key==" ".join(report["reflection"]["question"].casefold().rstrip("?.").split()):
+        report["follow_up"]={"status":"duplicate"}
+        return
+    result=dict(revision=revision,status="reflection only",sources=[])
+    if flags.get("research"):
+        docs=library()
+        for obj in (csv.reader,csv.writer,json.dumps,json.load,zipfile.ZipFile.testzip,
+                    sqlite3.Connection.iterdump,sqlite3.Connection.execute,str.strip,str.split):
+            if obj.__doc__:
+                docs[obj.__qualname__]=" ".join(obj.__doc__.split())[:320]
+        for i,miss in enumerate(trial.get("control_failures",[])[:4]):
+            docs[f"replay/{task}/{i}"]="Checklist missed a control with observations "+json.dumps(miss)
+        focus=terms(question)-terms("why how could should would might which where what when cause affect can there any more than other")
+        refs=research(" ".join(focus)," ".join(focus),docs)[:3]
+        result["sources"]=refs
+        result["status"]="no matching local evidence"
+        if refs:
+            result["status"]="unverified interpretation"
+            result["interpretation"]=model("Question: "+question+" Local excerpts: "+json.dumps(refs)+
+                " Explain what the excerpts support and identify one falsifiable next test. "
+                "Do not claim a test ran.",RESEARCH,report["seed"]+21)
+    with closing(engine.connect()) as db,db:
+        inserted=db.execute("INSERT OR IGNORE INTO inquiries(owner,task,question,data,created) VALUES(?,?,?,?,?)",
+                         (owner,task,key,json.dumps(result),engine.now())).rowcount
+    report["follow_up"]=result if inserted else {"status":"duplicate"}

@@ -95,6 +95,10 @@ class Recorder:
         proposal=skills.apply(worker,workflow,original) if skills else None
         if proposal==expected:
             return proposal,"learned"
+        if skills and proposal is None:
+            transferred=skills.transfer(worker,workflow,original,expected)
+            if transferred is not None:
+                return transferred,"transferred"
         if proposal is not None:
             skills.suspend(worker,workflow)
         result=record(fallback(original.copy()))

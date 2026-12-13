@@ -94,3 +94,38 @@ class Investigations(unittest.TestCase):
             raise InterruptedError()
         watch_idle(None,lambda:next(samples),stop,run)
         self.assertEqual(calls,["review"])
+
+    def test_postmortem_and_question_history(self):
+        from investigation import review_trial,render
+        self.engine.flags["follow_up"]=True
+        prompts=[]
+        def ask(prompt,grammar,seed):
+            prompts.append(prompt)
+            if "finding" in grammar:
+                return dict(finding="This requires a check.",next_test="Try a second member.")
+            return dict(question="Can a ZIP contain multiple members?",hypothesis="Extra members may escape detection.")
+        report=dict(owner="forge",workflow="export_bundle",seed=7,history=[],sources=[],
+                    reflection=dict(question="What failed?"),trial=analyze_zip(
+                        dict(expected="a",actual="a",extras=["b"]),["checksum_matches"]))
+        review_trial(self.engine,report,ask,self.flags)
+        self.assertIn("reject",prompts[0])
+        self.assertIn("Try a second member",render(report))
+        self.assertTrue(report["follow_up"]["sources"])
+        review_trial(self.engine,report,ask,self.flags)
+        self.assertIn("multiple members",prompts[2])
+        self.assertEqual(report["follow_up"]["status"],"duplicate")
+        self.assertEqual(self.engine.checklist("forge","export_bundle"),["checksum_matches"])
+
+    def test_postmortem_no_match_and_failure(self):
+        from investigation import review_trial
+        self.engine.flags["follow_up"]=True
+        report=dict(owner="forge",workflow="export_bundle",seed=7,reflection=dict(question="What?"))
+        def ask(*args):
+            return dict(question="Starlight nebula?",hypothesis="Unclear explanation.")
+        review_trial(self.engine,report,ask,self.flags)
+        self.assertEqual(report["follow_up"]["sources"],[])
+        self.assertNotIn("interpretation",report["follow_up"])
+        def fail(*args):
+            raise TimeoutError
+        review_trial(self.engine,report,fail,self.flags)
+        self.assertIn("incomplete",report["follow_up"]["status"])

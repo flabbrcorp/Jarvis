@@ -45,7 +45,7 @@ def execute(root,action,cancel=None):
     if action not in ("demo","again","review","submit"):
         raise ValueError("unsupported action")
     launch(root,root/"python.exe",["-I","-S","-B","dream_worker.py",action],
-           timeout=175,cancel=cancel)
+           timeout=235,cancel=cancel)
     print((root/"state/dream.txt").read_text(encoding="utf8")[:1800])
 
 
