@@ -105,16 +105,18 @@ def launch(root, exe, args, timeout=24, cancel=None):
         acl(root,"/remove:g",principal)
 
 
-def stage(mode,*,secondary=False,turn=False):
+def stage(mode,*,secondary=False,turn=False,endurance=False):
     if mode not in ("dev","lab") or BASE.drive.upper() != "C:":
         raise ValueError("invalid environment")
+    if endurance and (turn or mode!="dev" or not secondary):
+        raise ValueError("invalid endurance profile")
     if turn and mode!="dev":
         raise ValueError("turn requires dedicated dev storage")
     root = BASE / (".contained-turn314" if turn else ".contained-"+mode)
     if secondary:
         if mode!="dev":
             raise ValueError("secondary storage is development only")
-        root=Path("D:/Jarvis-Hermes-Dev314" if turn else "D:/Jarvis-Offline-Dev")
+        root=Path("D:/Jarvis-Stability-Dev" if endurance else "D:/Jarvis-Hermes-Dev314" if turn else "D:/Jarvis-Offline-Dev")
     if root.resolve()!=root or root.is_junction():
         raise RuntimeError("invalid root")
     if secondary:
@@ -213,19 +215,30 @@ def dependencies(root):
 
 
 if __name__ == "__main__":
-    soak=sys.argv[1:] in (["dev","soak"],["dev","extended"])
-    live=sys.argv[1:]==["dev","live"]
+    endurance=sys.argv[1:]==["dev","endurance"]
+    if endurance:
+        import msvcrt
+        guard=(BASE/".endurance.lock").open("a+b")
+        msvcrt.locking(guard.fileno(),msvcrt.LK_NBLCK,1)
+        if shutil.disk_usage("D:/").free<4*1024**3:
+            raise RuntimeError("insufficient space for endurance profile")
+    soak=endurance or sys.argv[1:] in (["dev","soak"],["dev","extended"])
+    crew=sys.argv[1:]==["dev","crew"]
+    live=crew or sys.argv[1:]==["dev","live"]
     turn=live or sys.argv[1:] in (["dev","turn"],["dev","regress"],["dev","providers"])
     if len(sys.argv)!=2 and not (soak or turn):
         raise ValueError("expected dev, lab, dev turn or dev soak")
-    root = stage(sys.argv[1],turn=turn,secondary=live)
+    root = stage(sys.argv[1],turn=turn,secondary=live or endurance,endurance=endurance)
     if live:
         sys.path.insert(0,str(BASE))
         from dream_lab import stage_model
         stage_model(root)
     dependencies(root)
+    if crew:
+        from team_regression import stage_core
+        stage_core(root)
     args=["-I","-S","-B","integration.py"]
-    launch(root,root/"python.exe",args+sys.argv[2:],timeout=1800 if set(sys.argv)&{"regress","providers"} else 960 if "extended" in sys.argv else 540 if soak else 300 if live else 180)
+    launch(root,root/"python.exe",args+sys.argv[2:],timeout=30000 if endurance else 1800 if set(sys.argv)&{"regress","providers"} else 960 if "extended" in sys.argv else 540 if soak else 300 if live else 180)
     print((root/"state/result.txt").read_text())
     if sys.argv[1:]==["dev","regress"]:
         # Plugin-discovery state from earlier tests must not affect recovery scenarios.

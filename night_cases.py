@@ -153,6 +153,9 @@ if __name__=="__main__":
     check_boundary(root)
     from investigation import render,review_trial
     from sleep_cycle import Sleep
+    from datetime import datetime
+    if len(sys.argv)!=4 or datetime.strptime(sys.argv[1],"night-%Y-%m-%d").strftime("night-%Y-%m-%d")!=sys.argv[1]:
+        raise ValueError("expected a dated offline investigation")
     folder=root/"state"/sys.argv[1]
     folder.mkdir(exist_ok=True)
     flags=json.loads((root/"dreams.json").read_text())
@@ -169,17 +172,8 @@ if __name__=="__main__":
         (folder/"ready.txt").write_text("AppContainer verified. Four synthetic workflows ready.")
     else:
         topic=TOPICS[int(sys.argv[2])]
-        route={"reason":"local run"}
-        if sys.argv[4:]==["routed"]:
-            route=json.loads((root/"night-plan.json").read_text(encoding="utf8"))
-            if route["topic"]!=topic or route["seed"]!=sys.argv[3]:
-                raise ValueError("stale inference plan")
-        if "solar" in route:
-            model=SolarPlan(route["solar"])
-            provider="Solar Mini 4.5 (free) via Nous, precomputed synthetic plan"
-        else:
-            model=Model(root)
-            provider="Local Qwen 3.5 4B ("+route["reason"]+")"
+        model=Model(root)
+        provider="Local Qwen 3.5 4B (offline)"
         result=experiment(engine,topic,model,flags,int(sys.argv[3]))
         review_trial(engine,result,Model(root),flags)
         if result.get("follow_up",{}).get("revision"):

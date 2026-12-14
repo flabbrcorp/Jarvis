@@ -41,7 +41,7 @@ def current_fact(memory):
     return facts[0]
 
 
-def exercise_turn(manager,model=None):
+def exercise_turn(manager,model=None,*,scenario=None):
     from run_agent import AIAgent
     class OfflineAgent(AIAgent):
         def _create_openai_client(self,*args,**kwargs):
@@ -50,7 +50,7 @@ def exercise_turn(manager,model=None):
     from unittest.mock import patch
     from agent.memory_manager_tools import inject_memory_provider_tools
     with patch.object(ContextCompressor,"_resolve_context_length",return_value=65536):
-        return drive(OfflineAgent,manager,inject_memory_provider_tools,model)
+        return drive(OfflineAgent,manager,inject_memory_provider_tools,model,scenario)
 
 
 class _Client:
@@ -85,7 +85,7 @@ class _Resp:
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
 
 
-def drive(OfflineAgent,manager,inject_memory_provider_tools,model):
+def drive(OfflineAgent,manager,inject_memory_provider_tools,model,scenario=None):
     agent=OfflineAgent(provider="custom", base_url="http://127.0.0.1:1/v1", api_key="synthetic",
                   model="offline-test", max_iterations=3, enabled_toolsets=["memory"], quiet_mode=True,
                   skip_context_files=True, skip_background_review=True, skip_memory=True)
@@ -95,6 +95,9 @@ def drive(OfflineAgent,manager,inject_memory_provider_tools,model):
         agent._disable_streaming=True
         agent._memory_manager=manager
         inject_memory_provider_tools(agent)
+        if scenario:
+            agent.client=_Client()
+            return scenario(agent)
         import secrets
         expected=secrets.choice(("amber","cobalt","violet","indigo","silver","bronze")) if model else "cobalt"
         saved=json.loads(manager.handle_tool_call("letta_remember",dict(name="turn probe",content=f"Project albatross uses {expected}.")))

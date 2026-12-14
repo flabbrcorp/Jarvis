@@ -12,7 +12,8 @@ from contained import BASE,launch
 from dream_lab import prepare
 from night_cases import TOPICS
 from sleep_cycle import WindowsIdle
-from solar_gateway import SOLAR,lab_key,route
+
+LOCAL_MODEL="Local Qwen 3.5 4B"
 
 
 def available():
@@ -40,7 +41,7 @@ def main(day,check=False):
     last_route={}
 
     def update(message):
-        data=dict(primary=SOLAR,fallback="Qwen 3.5 4B",last_route=last_route,status=message,pid=os.getpid(),updated=datetime.now().isoformat(timespec="seconds"),
+        data=dict(primary=LOCAL_MODEL,fallback="Disabled",last_route=last_route,status=message,pid=os.getpid(),updated=datetime.now().isoformat(timespec="seconds"),
                   start=start.isoformat(),end=end.isoformat(),completed=completed())
         temp=status.with_suffix(".tmp")
         temp.write_text(json.dumps(data),encoding="utf8")
@@ -51,23 +52,14 @@ def main(day,check=False):
         if index!="check":
             if cancel and cancel():
                 raise InterruptedError()
-            topic=TOPICS[index]
-            plan=route(topic)
-            if cancel and cancel():
-                raise InterruptedError()
-            last_route[topic]=SOLAR if "solar" in plan else "Qwen: "+plan["reason"]
-            target=root/"night-plan.json"
-            temp=target.with_suffix(".tmp")
-            temp.write_text(json.dumps(dict(topic=topic,seed=str(seed),**plan)),encoding="utf8")
-            temp.replace(target)
-            args.append("routed")
+            last_route[TOPICS[index]]=LOCAL_MODEL
         launch(root,root/"python.exe",args,
                timeout=235,cancel=cancel)
 
     invoke("check")
     if check:
         print((folder/"ready.txt").read_text())
-        print("Dedicated lab credential available:",bool(lab_key()))
+        print("Offline model",LOCAL_MODEL)
         return
     monitor=WindowsIdle()
     def stop_now():

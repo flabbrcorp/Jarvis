@@ -129,3 +129,59 @@ class IntelligenceTests(unittest.TestCase):
             self.assertIsNone(apply(invalid,"City|X"))
         for invalid in ("City|","|X","City|X|other","City"):
             self.assertIsNone(apply("2026-12-13",invalid))
+
+    def test_transfer_checklist_requires_consensus_and_cannot_approve(self):
+        self.flags["transfer"]=True
+        def train(task):
+            for case,role,value in [("pair","failure",False),("pair","correction",True),
+                                    ("ok","holdout",True),("bad","holdout",False)]:
+                self.engine.record("forge",task,case,role,dict(required=value),"pass" if value else "reject")
+            self.engine.cycle()
+        propose=lambda sources:self.engine.suggest_checks("argus","third",sources,["required"])
+        train("first")
+        self.assertFalse(propose(["first","first"]))
+        self.assertFalse(propose(["first","second"]))
+        train("second")
+        self.assertEqual(propose(["first","second"]),["required"])
+        self.assertEqual(self.engine.advise("argus","third",{"required":True})["recommendation"],"review")
+        for gate in ("memory","sharing","apply_skills","transfer"):
+            self.flags[gate]=False
+            self.assertFalse(propose(["first","second"]))
+            self.flags[gate]=True
+        self.engine.record("forge","third","job","failure",{"required":False},"reject")
+        self.assertFalse(propose(["first","second"]))
+
+    def test_model_cannot_route_to_a_different_team_checklist(self):
+        from crew_turn import select_workflow
+        for value in ({"workflow":"team_txt"},{"workflow":"team_csv","approve":True},{"workflow":"none"}):
+            with self.assertRaises(ValueError):
+                select_workflow(lambda *_:value,"csv","status.csv")
+
+    def test_thirty_night_replay_and_late_contradiction(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from sleep_cycle import Sleep
+        path=self.engine.path
+        for i in range(30):
+            stamp=(date(2026,12,10)+timedelta(days=i)).isoformat()+"T23:00:00+00:00"
+            with patch.object(Sleep,"now",return_value=stamp):
+                s=Sleep(path,self.flags)
+                for role,case,valid in (("failure","pair",False),("correction","pair",True),
+                                        ("holdout","ok",True),("holdout","bad",False)):
+                    receipt=("forge","daily",case+str(i),role,{"intact":valid},"pass" if valid else "reject")
+                    self.assertTrue(s.record(*receipt))
+                    self.assertFalse(s.record(*receipt))
+                self.assertEqual(s.checklist("argus","daily"),[])
+                s.cycle("light")
+                s=Sleep(path,self.flags)
+                self.assertFalse(s.checklist("argus","daily"))
+                s.cycle()
+                self.assertEqual(s.checklist("argus","daily"),["intact"])
+                self.assertEqual(s.cycle(),0)
+        with closing(s.connect()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*),COUNT(DISTINCT recorded) FROM experience").fetchone(),(120,30))
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(),("ok",))
+        s.record("forge","daily","contradiction","holdout",{"intact":True},"reject")
+        self.assertFalse(s.checklist("argus","daily"))
+        s.cycle()
+        self.assertFalse(Sleep(path,self.flags).checklist("argus","daily"))

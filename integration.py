@@ -3,7 +3,7 @@ import ctypes as c
 import os
 base = Path.cwd()
 out = base/"state/result.txt"
-if __name__ != "__main__" or not __debug__ or base.name not in {".contained-lab", ".contained-dev", ".contained-turn314","Jarvis-Hermes-Dev314"}:
+if __name__ != "__main__" or not __debug__ or base.name not in {".contained-lab", ".contained-dev", ".contained-turn314","Jarvis-Hermes-Dev314","Jarvis-Stability-Dev"}:
     raise RuntimeError("Use contained.py")
 token = c.c_void_p()
 assert c.windll.advapi32.OpenProcessToken(c.c_void_p(-1),8,c.byref(token))
@@ -14,7 +14,7 @@ assert flag.value == 1
 c.windll.kernel32.CloseHandle(token)
 assert Path(os.environ["HERMES_HOME"]) == base/"state/hermes"
 assert Path(os.environ["LETTA_LOCAL_BACKEND_DIR"]) == base/"state/letta/local"
-checkout=Path((base/".jarvis-dev").read_text()) if base.name=="Jarvis-Hermes-Dev314" else base.parent
+checkout=Path((base/".jarvis-dev").read_text()) if base.name in ("Jarvis-Hermes-Dev314","Jarvis-Stability-Dev") else base.parent
 for probe in [checkout/"hermes.lock",Path("D:/AI_JARVIS/ollama-models/blobs"),Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state")]:
     try:
         probe.stat()
@@ -136,6 +136,8 @@ def endurance(manager,provider,marker):
     import time
     from concurrent.futures import ThreadPoolExecutor
     start=time.monotonic()
+    paced=base.name=="Jarvis-Stability-Dev"
+    duration=28800 if paced else 600 if "extended" in sys.argv else 300
     samples=[]
     timings=[]
     node=c.c_void_p(int(provider.backend.proc._handle))
@@ -152,13 +154,22 @@ def endurance(manager,provider,marker):
         assert c.windll.psapi.GetProcessMemoryInfo(node,c.byref(child),c.sizeof(child))
         samples.append(dict(seconds=round(time.monotonic()-start,2),requests=n,node_bytes=child[2],
                             handles=count.value,working_set=mem[2],threads=threading.active_count()))
-        (base/"state/soak.json").write_text(json.dumps(samples))
+        samples[-1]["target_seconds"]=duration
+        temp=base/"state/soak.tmp"
+        temp.write_text(json.dumps(samples))
+        temp.replace(base/"state/soak.json")
     assert manager.has_tool("jarvis_transform")
     assert "letta_remember" in manager.build_system_prompt()
     n=0
     with ThreadPoolExecutor(max_workers=4) as pool:
-        duration=600 if "extended" in sys.argv else 300
         while time.monotonic()-start<duration:
+            if paced:
+                if (base/"state/stop").exists():
+                    raise InterruptedError("endurance run stopped")
+                memory=(c.c_ulonglong*8)()
+                memory[0]=64
+                if not c.windll.kernel32.GlobalMemoryStatusEx(memory) or memory[2]<2*1024**3:
+                    raise RuntimeError("endurance memory reserve reached")
             tick=time.monotonic()
             session=f"replay{n}"
             manager.on_session_switch(session,parent_session_id="fixture")
@@ -175,13 +186,13 @@ def endurance(manager,provider,marker):
             assert manager.flush_pending(timeout=5)
             n+=16
             timings.append(time.monotonic()-tick)
-            if not samples or time.monotonic()-start-samples[-1]["seconds"]>=10:
+            if not samples or time.monotonic()-start-samples[-1]["seconds"]>=(120 if paced else 10):
                 sample(n)
-            time.sleep(0.1)
+            time.sleep(min(20,max(0,duration-(time.monotonic()-start))) if paced else 0.1)
     sample(n)
     with closing(provider.backend.sleep.connect()) as db:
         assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
-    assert n>=512 and samples[-1]["handles"]<=samples[0]["handles"]+32
+    assert n>=(8192 if paced else 512) and samples[-1]["handles"]<=samples[0]["handles"]+32
     assert max(s["working_set"] for s in samples)<samples[0]["working_set"]+64*1024**2
     assert max(s["node_bytes"] for s in samples)<samples[0]["node_bytes"]+128*1024**2
     (base/"state/soak-summary.json").write_text(json.dumps(dict(
@@ -266,7 +277,7 @@ def exercise():
                     dispatch_batch(manager)
                     preview=manager.handle_tool_call("jarvis_checklist",dict(workflow="deliver"))
                     assert json.loads(preview)==dict(checks=["checksum_matches"],verified=False)
-                if sys.argv[1:] in (["soak"],["extended"]):
+                if sys.argv[1:] in (["soak"],["extended"],["endurance"]):
                     endurance(manager,p,marker)
                 if encoder:
                     from recall import Index
@@ -303,7 +314,7 @@ def exercise():
 
 try:
     providers=sys.argv[1:]==["providers"]
-    if not providers and sys.argv[1:]!=["regress"] and base.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314"):
+    if not providers and sys.argv[1:]!=["regress"] and base.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314","Jarvis-Stability-Dev"):
         from run_agent import AIAgent
         from agent.conversation_loop import run_conversation
     if (providers or sys.argv[1:]==["regress"]) and base.name==".contained-turn314":
@@ -336,13 +347,18 @@ try:
             raise RuntimeError("upstream regression failure, see "+log.name)
         out.write_text("PASS: Hermes provider warnings" if providers else "PASS: Hermes memory core")
         sys.exit(0)
-    if sys.argv[1:] in (["turn"],["live"]):
+    if sys.argv[1:] in (["turn"],["live"],["crew"]):
         from agent.memory_manager import MemoryManager
         from agent_turn import exercise_turn
         encoder=None
         backend=Agent()
         try:
             manager=MemoryManager()
+            if sys.argv[1:]==["crew"]:
+                from crew_turn import exercise_crew
+                exercise_crew(base,backend)
+                out.write_text("PASS: CSV, Markdown and text QA recalled through Hermes with Qwen. Tasks stayed in QA.")
+                sys.exit(0)
             manager.add_provider(LettaMemory(backend))
             assert manager.initialize_for_agent(session_id="turn",hermes_home=str(backend.home))
             model=None

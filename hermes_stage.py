@@ -25,7 +25,7 @@ def stage_manager(root, checkout, revision):
         if attrs.startswith("100644 blob ") and (path.endswith(".py") or path=="hermes_cli/local_runtime/catalog.json"):
             tracked[path]=attrs.split()[-1]
     todo=["agent.inline_tool_executors","agent.memory_manager","hermes_cli.observability.shared_metrics_loop","hermes_scope","hermes_platform.host.runtime","tools.toolsets","agent.daemon_pool","agent.message_metadata","hermes_cli.moa_config","hermes_dir_acl","hermes_cli.config_home","hermes_cli.config_issues","agent.safe_worker_policy","hermes_cli.platforms"]
-    if root.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314"):
+    if root.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314","Jarvis-Stability-Dev"):
         from hermes_wheels import install
         install(root)
         import io

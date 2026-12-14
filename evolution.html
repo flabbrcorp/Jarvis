@@ -41,7 +41,13 @@ async function update(){
    put("recall",h && l ? "Latest recall benchmark · hybrid "+h.top_one+"/"+h.total+" · keyword "+l.top_one+"/"+l.total+" · unrelated queries returning a hybrid match "+h.unrelated_returns+"/"+h.unrelated : "");
    const transfer=d.transfer?.hybrid;
    put("transfer",transfer ? "Separate test set · "+transfer.top_one+"/"+transfer.total+" correct first matches · "+transfer.unrelated_returns+"/"+transfer.unrelated+" unrelated queries returned a match" : "");
-   put("devstamp",(d.completed?"Load checks passed":"Last sample · completion unconfirmed")+" · "+d.updated.replace("T"," "));
+   let phase=d.completed?"Load checks passed":"Last sample · completion unconfirmed";
+   if(d.target_seconds===28800){
+     const pct=Math.min(100,Math.floor(100*d.seconds/d.target_seconds));
+     phase=d.failed?"Stability check failed":d.restored?"Load and recovery passed":d.completed?"Recovery unconfirmed":"8-hour test · "+pct+"% sampled";
+     if(!d.completed&&!d.failed&&Date.now()-Date.parse(d.updated)>300000)phase+=" · sample overdue";
+   }
+   put("devstamp",phase+" · "+d.updated.replace("T"," "));
  }
  if(!data.days.length){put("state","No lab runs yet");put("live","Waiting");return}
  if(historyKey!==data.days.join()){historyKey=data.days.join();let prev=el("date").value;

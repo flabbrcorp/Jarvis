@@ -170,6 +170,37 @@ class Sleep:
         choices = {steps for _,steps in rows}
         return json.loads(choices.pop()) if len(choices)==1 else []
 
+    def suggest_checks(self,worker,target,related,available):
+        """Preview a common checklist before the first attempt. Never score or persist it."""
+        if not all(self.flags.get(k,False) for k in
+                   ("memory","learning","reflection","skills","improvement","transfer","apply_skills")):
+            return []
+        worker,target=label(worker),label(target)
+        if not 2<=len(related)<=16 or not 1<=len(available)<=32:
+            return []
+        sources={label(name) for name in related}
+        allowed={label(name) for name in available}
+        if target in sources or len(sources)<2:
+            return []
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            def records(name):
+                return db.execute("""SELECT verdict,steps FROM reflection WHERE workflow=?
+                                     AND (owner=? OR ?)""",(name,worker,self.flags["sharing"])).fetchall()
+            if records(target):
+                return []
+            common=None
+            for name in sources:
+                rows=records(name)
+                if not rows or any(verdict!="validated" for verdict,_ in rows):
+                    return []
+                choices={raw for _,raw in rows}
+                if len(choices)!=1:
+                    return []
+                steps=set(json.loads(choices.pop()))
+                common=steps if common is None else common & steps
+            return sorted(common & allowed)
+
     def advise(self, worker, workflow, observed):
         if not isinstance(observed,dict) or any(type(v) is not bool for v in observed.values()):
             raise ValueError("expected observed booleans")

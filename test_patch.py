@@ -105,3 +105,57 @@ class PatchTests(unittest.TestCase):
             row["top_one"]=invalid
             path.write_text(json.dumps(dict(hybrid=row,lexical=row)))
             self.assertIsNone(evolution.recall_metrics(self.root))
+
+    def test_overnight_launcher_only_uses_local_model(self):
+        import overnight
+        from datetime import datetime
+        class Clock(datetime):
+            @classmethod
+            def now(cls):
+                return cls(2026,12,13,23)
+        calls=[]
+        def invoke(root,exe,args,**kwargs):
+            self.assertEqual(len(args),7)
+            calls.append(args[5])
+            if args[5]!="check":
+                (self.folder/(TOPICS[int(args[5])]+".md")).write_text("Synthetic")
+        with (patch.object(overnight,"BASE",self.root),
+              patch.object(overnight,"prepare",return_value=self.folder.parent.parent),
+              patch.object(overnight.shutil,"copyfile"),
+              patch.object(overnight,"launch",side_effect=invoke),
+              patch.object(overnight,"datetime",Clock),
+              patch.object(overnight,"available",return_value=True),
+              patch.object(overnight,"WindowsIdle") as idle,
+              patch.object(overnight,"time") as timer,
+              patch("solar_gateway.lab_key",side_effect=AssertionError("credential access")),
+              patch("solar_gateway.route",side_effect=AssertionError("remote route"))):
+            idle.return_value.sample.return_value="dream"
+            timer.time.side_effect=range(0,400000,4000)
+            overnight.main("2026-12-13")
+        self.assertEqual(calls,["check","0","1","2","3"])
+        data=json.loads((self.root/".night-2026-12-13.json").read_text())
+        self.assertEqual(data["last_route"],dict.fromkeys(TOPICS,"Local Qwen 3.5 4B"))
+        self.assertFalse((self.folder.parent.parent/"night-plan.json").exists())
+
+    def test_stability_profile_requires_matching_marker_and_separate_recovery(self):
+        profile=self.root/"profile"
+        state=profile/"state"
+        state.mkdir(parents=True)
+        sample=dict(seconds=28801.5,target_seconds=28800,requests=22016,handles=200,
+                    node_bytes=150000000,working_set=320000000)
+        (state/"soak.json").write_text(json.dumps([sample]))
+        (state/"soak-summary.json").write_text(json.dumps(dict(seconds=28801.5,calls=22016)))
+        marker=profile/".jarvis-dev"
+        marker.write_text("other checkout")
+        with patch.object(evolution,"STABILITY",profile):
+            self.assertIsNone(evolution.development())
+            marker.write_text(str(self.root))
+            stats=evolution.development()
+            self.assertTrue(stats["completed"])
+            self.assertFalse(stats["restored"])
+            result=state/"result.txt"
+            result.write_text("Traceback: private information")
+            self.assertTrue(evolution.development()["failed"])
+            self.assertNotIn("private",str(evolution.development()))
+            result.write_text("PASS: isolated backup restore")
+            self.assertTrue(evolution.development()["restored"])

@@ -83,9 +83,27 @@ def recall_metrics(folder, *, transfer=False):
         return None
 
 
+STABILITY=Path("D:/Jarvis-Stability-Dev")
+
+
+def latest_profile():
+    local=BASE/".contained-dev"/"state"
+    try:
+        if read(STABILITY/".jarvis-dev")!=str(BASE):
+            return local
+        candidate=STABILITY/"state"
+        sample=candidate/"soak.json"
+        prior=local/"soak.json"
+        if read(sample) and (not prior.is_file() or sample.stat().st_mtime_ns>prior.stat().st_mtime_ns):
+            return candidate
+    except OSError:
+        pass
+    return local
+
+
 def development():
     """Expose aggregate test metrics only. Never return prompts or raw logs."""
-    folder=BASE/".contained-dev"/"state"
+    folder=latest_profile()
     try:
         data=json.loads(read(folder/"soak.json"))
         last=data[-1]
@@ -93,6 +111,8 @@ def development():
         if not all(type(last.get(k)) in (float,int) and 0<=last[k]<10**13 for k in fields):
             return None
         stats={k:last[k] for k in fields}
+        if last.get("target_seconds")==28800:
+            stats["target_seconds"]=28800
         summary=folder/"soak-summary.json"
         stats["recall"]=recall_metrics(folder)
         stats["transfer"]=recall_metrics(folder,transfer=True)
@@ -100,6 +120,10 @@ def development():
         if read(summary) and summary.stat().st_mtime_ns>=(folder/"soak.json").stat().st_mtime_ns:
             check=json.loads(read(summary))
             stats["completed"]=check.get("calls")==last["requests"] and check.get("seconds")==last["seconds"]
+        if stats.get("target_seconds")==28800:
+            result=read(folder/"result.txt")
+            stats["failed"]=result.startswith("Traceback")
+            stats["restored"]=stats["completed"] and result.startswith("PASS:") and "backup restore" in result
         stats["updated"]=datetime.fromtimestamp((folder/"soak.json").stat().st_mtime).isoformat(timespec="seconds")
         return stats
     except (OSError,ValueError,TypeError,AttributeError,IndexError,KeyError):

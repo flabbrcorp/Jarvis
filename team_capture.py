@@ -46,12 +46,14 @@ def validate_artifact(team,engine,task_id,*,holdout=False):
     return receipt
 
 
-def exercise(folder):
+def exercise(folder,review=None):
     from team import Team
     from sleep_cycle import Sleep
     import json
     team=Team(folder,folder/"projects")
     flags=json.loads(Path("features.json").read_text())
+    if review:
+        flags.update(json.loads(Path("intelligence.json").read_text()))
     engine=Sleep(folder/"training.sqlite",flags)
     def create():
         task=team.act(dict(action="create",objective="Verify a synthetic artifact",constraints="Offline only",
@@ -69,6 +71,11 @@ def exercise(folder):
     for kind in ("csv","md","txt"):
         filename="status."+kind
         prefix="id,status\n1," if kind=="csv" else "Status report: "
+        if kind=="txt" and flags.get("transfer") and flags.get("apply_skills"):
+            preview=engine.suggest_checks("argus","team_txt",["team_csv","team_md"],
+                                          ["nonempty","required_text"])
+            assert preview==["required_text"]
+            assert engine.advise("argus","team_txt",{"required_text":True})["recommendation"]=="review"
         key=create()
         failed=submit(key,"pending",False)
         assert not failed["passed"]
@@ -78,4 +85,8 @@ def exercise(folder):
         assert submit(create(),"confirmed by test",True)["passed"]
         assert not submit(create(),"unknown",True)["passed"]
         engine.cycle()
-        assert Sleep(engine.path,flags).checklist("argus","team_"+kind)==["required_text"]
+        reopened=Sleep(engine.path,flags)
+        assert reopened.checklist("argus","team_"+kind)==["required_text"]
+        if review:
+            review(reopened,kind)
+            assert team.get(key)["status"]=="qa"

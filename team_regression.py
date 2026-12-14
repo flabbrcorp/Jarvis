@@ -14,6 +14,26 @@ def checked(path):
     return path
 
 
+def copy_source(root,file):
+    code=checked(BASE.parent/"jarvis-team"/file).read_text(encoding="utf8")
+    for old,new in (("Integrations/codex-collaboration",root/"state/collaboration"),
+                    ("Integrations/jarvis-team",root),("Hermes",root/"state/hermes")):
+        code=code.replace("D:/AI_JARVIS/"+old,new.as_posix())
+    code=code.replace("http://127.0.0.1:8643/control","disabled://development")
+    if "AI_JARVIS" in code:
+        raise ValueError("unstaged production path")
+    (root/file).write_text(code,encoding="utf8")
+
+
+def stage_core(root):
+    if root!=Path("D:/Jarvis-Hermes-Dev314") or checked(root/".jarvis-dev").read_text()!=str(BASE):
+        raise ValueError("unexpected crew profile")
+    for file in ("team.py","autonomy.py","product_quality.py","reliability.py"):
+        copy_source(root,file)
+    for file in ("team_capture.py","crew_turn.py"):
+        shutil.copyfile(BASE/file,root/file)
+
+
 def stage():
     from contained import launch
     from hermes_wheels import install
@@ -37,14 +57,7 @@ def stage():
     for file in ("team.py","autonomy.py","product_quality.py","reliability.py","test_team.py",
                  "test_startup.py","test_budget.py","test_autonomy.py","test_recovery.py",
                  "test_plugin.py","test_isolation.py","plugin.py","recovery_worker.py"):
-        code=checked(source/file).read_text(encoding="utf8")
-        for old,new in (("Integrations/codex-collaboration",ROOT/"state/collaboration"),
-                        ("Integrations/jarvis-team",ROOT),("Hermes",ROOT/"state/hermes")):
-            code=code.replace("D:/AI_JARVIS/"+old,new.as_posix())
-        code=code.replace("http://127.0.0.1:8643/control","disabled://development")
-        if "AI_JARVIS" in code:
-            raise ValueError("unstaged production path")
-        (ROOT/file).write_text(code,encoding="utf8")
+        copy_source(ROOT,file)
     for package in ("openpyxl","et_xmlfile","PIL","reportlab","pymupdf","charset_normalizer"):
         src=source/"vendor"/package
         dst=ROOT/"vendor"/package

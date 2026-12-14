@@ -10,7 +10,7 @@ Preflight statistics describe synthetic preparation. Overnight scores are derive
 
 ## Overnight model routing
 
-For overnight.py only, the host checks the dedicated Windows generic credential JarvisLab.Nous (username JarvisLab) for each topic. With a valid key it sends one predefined synthetic case description to the free Solar Mini 4.5 route at Nous. No guest prompts, local files or production credentials are sent. A valid reply supplies a pre-ranked experiment plan. The worker runs checks locally in its AppContainer. Missing credentials, HTTP errors and invalid plans fall back to local Qwen. The dashboard lists the configured primary separately from reported use. Regular dream_lab.py sessions remain local.
+The overnight launcher and its worker use only local Qwen 3.5 4B. They do not read Nous credentials, send remote inference requests or consume previously saved routing plans. Historical reports preserve the provider used at the time. Solar integration through the production Hermes account remains separate and unverified.
 
 ## Run on Windows
 
@@ -194,3 +194,20 @@ The jarvis_checklist tool exposes validated check names for the worker bound by 
 The live conversation probe selects the current synthetic project fact from the recall response, excludes archived chat and rejects ambiguous evidence or an answer unsupported by the fact. This checks a constrained conversation with the real local model. The model has no write or execution option in this probe. Broader multi-tool routing needs separate evaluation.
 
 Research references are scoped to the active workflow. The CSV, JSON and SQLite cases have their own local contracts and library references. A reference must match both the evidence context and the question. A source match cannot establish that a model hypothesis is true.
+
+
+### Team QA with live local inference
+
+    python -I contained.py dev crew
+
+The offline development profile stages the local team source for three synthetic task types. It exercises planning, a simulated human plan approval, a failed submission, a corrected artifact and two independent examples per type. Each test reopens the sleep database, starts a fresh Hermes memory manager bound to Argus and lets local Qwen select a checklist for the artifact. A mismatched workflow fails closed. The host formats the returned check and verifies that tasks stay in QA. This command cannot authorize release.
+
+Before plain-text training, two related workflows can suggest shared checks from their validated checklists. The host supplies compatible workflow names and supported checks. A suggestion cannot become an approval, and any target evidence suppresses it. The 30-night unit replay uses simulated dates and reopened databases. Elapsed overnight stability is a separate measurement.
+
+### Eight-hour stability run
+
+    python -I contained.py dev endurance
+
+This runs one paced development test in D:/Jarvis-Stability-Dev with no scheduler or production connection. It requires 4 GiB of free disk space before staging. Batches of 16 transformations run with four callers, followed by a pause of up to 20 seconds. The worker stops if available physical memory falls below 2 GiB at a batch boundary. To stop at the next boundary, create an empty file named stop in D:/Jarvis-Stability-Dev/state. Remove only that stop file before a later run.
+
+The development panel reads aggregate samples every two minutes. If the dashboard was already open on an older version, the updated panel becomes available at its next launch. The final sample alone does not prove success. Require a matching soak-summary.json, a PASS in state/result.txt covering restoration and a successful launcher exit. This test measures paced activity over elapsed time, not sustained peak throughput.
