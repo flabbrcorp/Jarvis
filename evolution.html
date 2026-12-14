@@ -44,8 +44,8 @@ async function update(){
    let phase=d.completed?"Load checks passed":"Last sample · completion unconfirmed";
    if(d.target_seconds===28800){
      const pct=Math.min(100,Math.floor(100*d.seconds/d.target_seconds));
-     phase=d.failed?"Stability check failed":d.restored?"Load and recovery passed":d.completed?"Recovery unconfirmed":"8-hour test · "+pct+"% sampled";
-     if(!d.completed&&!d.failed&&Date.now()-Date.parse(d.updated)>300000)phase+=" · sample overdue";
+     phase=d.stopped?"Stopped by request · partial results":d.failed?"Stability check failed":d.restored?"Load and recovery passed":d.completed?"Recovery unconfirmed":"8-hour test · "+pct+"% sampled";
+     if(!d.stopped&&!d.completed&&!d.failed&&Date.now()-Date.parse(d.updated)>300000)phase+=" · sample overdue";
    }
    put("devstamp",phase+" · "+d.updated.replace("T"," "));
  }

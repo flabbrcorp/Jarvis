@@ -1,6 +1,8 @@
 # Jarvis handoff | Memory, sleep and self-improvement
 
-Prepared 14 December 2026, New York time. Read this first, then README.md for environment setup. Development code baseline 4f376a7. The handoff commit adds documentation and a read-only status helper.
+**Frozen development delivery | 14 December 2026 | Isolated continuation only**
+
+Memory, learning, dreaming, dashboard and worker flows are frozen from the reviewed development line through ccdbace. The delivery adds stop reporting, documentation and receipt verification. Identify the exact delivery by the Git ZIP comment and the worker receipt. No installer or live provider activation is included. Read README.md for prerequisites. The owner guide is supplied separately as Jarvis-Handoff.pdf.
 
 ## Mission and authority
 
@@ -22,21 +24,17 @@ Use Windows PowerShell in the existing checkout. The parent workspace is not the
 
 Remote https://github.com/flabbrcorp/Jarvis on development. Preserve unrelated changes. Do not overwrite local edits or reset branches. Ignore any older preview archive when checking current source. Keep generated state, weights, wheel caches, logs and secrets out of Git. Never enable automatic deployment.
 
-### First outstanding job
+### Endurance deferred by owner
 
-One eight-hour paced run started around 05:03 on 14 December, expected to finish around 13:03 plus recovery if uninterrupted. At handoff it was pending. Do not start a duplicate or change its files. Codex execution session 6899 is a tool-session identifier, not a Windows PID. Only the originating Codex runtime may be able to collect its exit.
+The owner stopped the eight-hour run at approximately 05:30 local time on 14 December. The last retained sample covered 1,591.69 seconds and 1,264 requests. The launcher exited 1 with the expected InterruptedError. This was an intentional interruption. No eight-hour pass or final recovery is claimed. Do not resume, remove the stop marker or launch a replacement without a new owner request.
 
-The profile is D:/Jarvis-Stability-Dev. Its .jarvis-dev marker must match this checkout. Under state, soak.json contains samples roughly every two minutes, soak-summary.json covers load assertions and result.txt covers final restoration. The helper prints aggregates only. Use the dashboard at http://127.0.0.1:18746/ if running. An older viewer may lack the new panel. Do not restart it just to check progress.
+The private evidence remains under D:/Jarvis-Stability-Dev/state and a snapshot is beside this checkout in Jarvis-Partial-20261214. Neither location is bundled. On this host the read-only helper returns 3 for the confirmed stop, 2 for pending, 1 for unavailable or inconsistent evidence and 0 for completed worker evidence requiring a separate launcher exit check. On another host treat absent evidence as unknown. The isolated worker receives a status summary only.
 
-| Exit | Action |
-| --- | --- |
-| 2 | Pending. Leave it alone. Recheck after the expected completion or when asked. |
-| 1 | Investigate locally. A missing first sample, stale timestamp, sleeping PC, wrong checkout, stop file or traceback can cause this. Do not infer a crash from silence. |
-| 0 | Samples, summary and worker recovery evidence agree. Also confirm the launcher exited successfully. If exit evidence is unavailable, record it as unconfirmed. |
+### Architecture and installation
 
-Require at least 28,800 elapsed seconds and 8,192 calls. Handle growth may not exceed 32. Peak sampled Python and Node working sets must remain below their first measurements plus 64 and 128 MiB respectively. The test runs 16 calls per batch, four callers and about 20 seconds between batches. It is paced, not continuous saturation. It stops on low available memory. A stop file in the profile's state directory requests interruption. Never erase evidence to make a rerun pass.
+Use the existing Windows development checkout and Python 3.15. A fresh checkout needs python -m venv --without-pip .dev and a separate .lab environment for lab commands. See README.md for pinned assets and additional Python versions. The ZIP contains the complete tracked project source. It excludes secrets, external dependencies, weights and runtime state. Do not unpack over live Jarvis. No background tasks start on extraction.
 
-The ongoing worker was staged before 4f376a7 added SQLite journal protection. Its results cover the earlier staged runtime. The newer backup code passed a separate contained restore. Preserve that distinction. If a rerun is necessary, first confirm the old worker is gone and save its evidence privately. Use python -I contained.py dev endurance only for a genuine rerun. Keep the launcher open through its exit.
+The host checks isolation and stages approved copies. Hermes dispatches to the local Letta Code adapter. Verified task receipts enter SQLite. Sleep cycles infer checks and bounded transformations, which workers can request as unverified advice. Qwen plans offline investigations and independent replay evaluates them. The local Evolution dashboard reads aggregate metrics and reports. Standalone Letta, production Nous routing and unrestricted autonomous execution are outside this build.
 
 ## Evidence already collected
 
@@ -72,7 +70,7 @@ Use the prepared environments. AppContainer creation can need Windows permission
 
 ## Code map and remaining work in order
 
-1. Finish the endurance evidence above. Check for resource growth, exceptions, interrupted sessions and successful restore. Keep the test separate from overnight dream scores.
+1. Preserve the deferred endurance result. Start with interrupted queue delivery and stale evidence checks. Reuse verified results and minimize token and test costs.
 2. Review crew_turn.py, team_capture.py, team_regression.py, agent_turn.py and letta_provider.py. Extend the three synthetic QA flows to the actual isolated worker orchestration and queue restart path. Enforce per-worker identity, prevent repeated delivery after a crash, reject stale manifests and prove that no model can approve or release. Keep human actions simulated in fixtures only.
 3. Review experience.py, sleep_cycle.py, learned_skills.py and skill_batch.py. A verifier supplies outcomes. A failed job and correction form training evidence. Independent examples validate proposals. Shared suggestions require agreement across related workflows and cannot score work. Add new task families with unseen positive and negative cases, missing evidence and conflicting corrections. Preserve feature switches in features.json, intelligence.json and dreams.json. Never execute generated code.
 4. Review recall.py, semantic.py and recall_benchmark.py. Investigate unrelated matches with new held-out examples. Preserve current-fact precedence, revision rollback and abstention on uncertain evidence. Keep retrieval data separate from benchmark answers.
@@ -88,4 +86,4 @@ Give the owner the actual test counts, time window, model used, evidence paths, 
 
 ## Isolated worker access
 
-The daily Jarvis collaboration room can acknowledge messages but cannot run commands. The development host can run python -I jarvis_delegate.py from this clean checkout. Do not overlap that command with dream_lab.py dev --secondary. The host sends a committed source snapshot and a read-only endurance summary to the offline Qwen profile. The worker checks the AppContainer boundary, creates a separate writable working copy, reads this brief and selects the first of three fixed test groups. The model receives selected instructions, not a shell. Its risk statement is unverified. Inspect state/<batch>/tests.log and receipt.json under D:/Jarvis-Offline-Dev. Changes in that directory never flow back automatically. A separate authorized development operator must review any proposed source edits, refresh endurance evidence, run guest tests and collect the launcher exit.
+The daily Jarvis collaboration room can acknowledge messages but cannot run commands. For delivery only, the development host runs python -I jarvis_delegate.py --receive from this clean checkout. It verifies the ZIP and writable source copy without inference or tests. Only a later authorized testing request should use python -I jarvis_delegate.py without that switch. Do not overlap that command with dream_lab.py dev --secondary. The host sends a committed source snapshot and a read-only endurance summary to the offline Qwen profile. The worker checks the AppContainer boundary, creates a separate writable working copy, reads this brief and selects the first of three fixed test groups. The model receives selected instructions, not a shell. Its risk statement is unverified. Inspect state/<batch>/tests.log and receipt.json under D:/Jarvis-Offline-Dev. Changes in that directory never flow back automatically. A separate authorized development operator must review any proposed source edits, run guest tests and collect any future launcher exit. The prior isolated worker passed 19 targeted checks, overlapping the 69 development tests.

@@ -1,4 +1,4 @@
-"""Read-only endurance triage. Exit 0 evidence complete, 2 pending, 1 investigate."""
+"""Read-only endurance triage. Exit 0 evidence complete, 2 pending, 3 stopped by request, 1 investigate."""
 import json
 import math
 from pathlib import Path
@@ -24,6 +24,8 @@ def inspect_run(root=ROOT):
     state = root/"state"
     result = state/"result.txt"
     message = read(result)
+    if (state/"stop").is_file() and message.rstrip().endswith("InterruptedError: endurance run stopped"):
+        return 3, "Stopped by owner. Partial evidence only. Do not restart."
     if message.startswith("Traceback") or (state/"stop").exists():
         return 1, "Failed or stop requested. Inspect result.txt locally."
     path = state/"soak.json"

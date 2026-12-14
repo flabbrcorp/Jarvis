@@ -122,7 +122,8 @@ def development():
             stats["completed"]=check.get("calls")==last["requests"] and check.get("seconds")==last["seconds"]
         if stats.get("target_seconds")==28800:
             result=read(folder/"result.txt")
-            stats["failed"]=result.startswith("Traceback")
+            stats["stopped"]=(folder/"stop").is_file() and result.rstrip().endswith("InterruptedError: endurance run stopped")
+            stats["failed"]=result.startswith("Traceback") and not stats["stopped"]
             stats["restored"]=stats["completed"] and result.startswith("PASS:") and "backup restore" in result
         stats["updated"]=datetime.fromtimestamp((folder/"soak.json").stat().st_mtime).isoformat(timespec="seconds")
         return stats

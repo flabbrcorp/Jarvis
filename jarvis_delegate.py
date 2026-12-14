@@ -1,5 +1,7 @@
 """Give the offline lab worker a reviewed snapshot, never a live checkout."""
 import json
+import hashlib
+import zipfile
 import os
 from pathlib import Path
 import sys
@@ -12,7 +14,7 @@ BASE=Path(__file__).resolve().parent
 SUITES={"delivery":"test_memory_intelligence","recovery":"test_recovery","learning":"test_intelligence"}
 
 
-def delegate():
+def delegate(receive=False):
     import msvcrt
     from handoff_status import inspect_run
     from dream_lab import prepare,launch
@@ -30,11 +32,19 @@ def delegate():
     batch=uuid.uuid4().hex
     folder=root/("brief-"+batch)
     folder.mkdir()
-    for name in git("ls-tree","--name-only",revision).decode().splitlines():
-        if Path(name).name!=name or Path(name).suffix not in (".py",".md",".lock",".json",".mjs",".html"):
-            continue
-        (folder/name).write_bytes(git("show",revision+":"+name))
-    (folder/"assignment.json").write_text(json.dumps(dict(revision=revision,endurance=status,code=code)))
+    archive=folder/"Jarvis-Patch.zip"
+    archive.write_bytes(git("archive","--format=zip","--prefix=Jarvis/",revision))
+    with zipfile.ZipFile(archive) as bundle:
+        for entry in bundle.namelist():
+            if entry=="Jarvis/":
+                continue
+            name=entry.removeprefix("Jarvis/")
+            if entry!="Jarvis/"+name or Path(name).name!=name or name=="assignment.json":
+                raise ValueError("unexpected archive path")
+            (folder/name).write_bytes(bundle.read(entry))
+    digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+    (folder/"assignment.json").write_text(json.dumps(dict(revision=revision,endurance=status,code=code,
+                                                        receive=receive,sha256=digest)))
     print("Staged",revision,batch,flush=True)
     launch(root,root/"python.exe",["-I","-B","-S",str(folder/"jarvis_delegate.py"),batch],timeout=300)
     print((root/"state"/batch/"receipt.json").read_text())
@@ -54,6 +64,17 @@ def worker(batch):
     handoff=(work/"JARVIS_HANDOFF.md").read_text(encoding="utf-8-sig")
     if "## Mission and authority" not in handoff or "## Report back" not in handoff:
         raise ValueError("incomplete instructions")
+    if assignment["receive"]:
+        archive=work/"Jarvis-Patch.zip"
+        if hashlib.sha256(archive.read_bytes()).hexdigest()!=assignment["sha256"]:
+            raise ValueError("archive digest mismatch")
+        with zipfile.ZipFile(archive) as bundle:
+            entries=[name for name in bundle.namelist() if not name.endswith("/")]
+            if any(bundle.read(name)!=(work/Path(name).name).read_bytes() for name in entries):
+                raise ValueError("workspace mismatch")
+        receipt=dict(**assignment,files=len(entries),handoff_read=True,tests_started=False)
+        (work/"receipt.json").write_text(json.dumps(receipt,indent=2))
+        return
     model=Model(ROOT)
     prompt=("You are the isolated Jarvis test worker. Select which regression to run first. "
             "Delivery checks interrupted queue replay, recovery checks SQLite backups, learning checks cross-task memory. "
@@ -77,9 +98,9 @@ def worker(batch):
 
 
 if __name__=="__main__":
-    if len(sys.argv)==1 and BASE.drive=="C:":
+    if sys.argv[1:] in ([],["--receive"]) and BASE.drive=="C:":
         sys.path.insert(0,str(BASE))
-        delegate()
+        delegate("--receive" in sys.argv)
     elif len(sys.argv)==2 and uuid.UUID(sys.argv[1]).hex==sys.argv[1]:
         try:
             worker(sys.argv[1])
