@@ -33,11 +33,22 @@ def stage_manager(root, checkout, revision):
             "-C",str(checkout),"archive","--format=zip",revision,"*.py","hermes_cli/local_runtime/catalog.json"])
         with zipfile.ZipFile(io.BytesIO(archive)) as sources:
             for item in sources.namelist():
-                if item not in tracked or any(x in item.split("/") for x in ("tests","scripts","examples","benchmarks")):
+                upstream=root.name==".contained-turn314" and (item=="tests/waiting.py" or re.fullmatch(r"tests/agent/test_memory[a-z_]*\.py",item))
+                if item not in tracked or (not upstream and any(x in item.split("/") for x in ("tests","scripts","examples","benchmarks"))):
                     continue
                 data=sources.read(item).replace(b"\r\n",b"\n")
                 if hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()!=tracked[item]:
                     raise ValueError(item)
+                if item=="agent/memory_caller_scope.py":
+                    # Render Windows paths literally, retaining repr escapes for control characters.
+                    if data.count(b"%r")!=7:
+                        raise ValueError("review Hermes path diagnostics")
+                    data=data.replace(b"home %r",b"home %s").replace(b"provider bound to %r",b"provider bound to %s").replace(
+                        b"reason, caller_home, bound_home, multiplexed)",
+                        b"reason, _display_home(caller_home), _display_home(bound_home), multiplexed)"
+                    ).replace(b'str(home), SHARED_INSTANCE_REFUSAL',b'_display_home(home), SHARED_INSTANCE_REFUSAL').replace(
+                        b'str(home),\n                                   SHARED_INSTANCE_REFUSAL',b'_display_home(home),\n                                   SHARED_INSTANCE_REFUSAL')
+                    data+=b"\ndef _display_home(value):\n    return str(value) if str(value).isprintable() else repr(value)\n"
                 target=root/item
                 target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_bytes(data)

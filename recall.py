@@ -105,7 +105,7 @@ class Index:
         if vector and len(similarities)>=5:
             # Permit a weaker match only when it clearly stands apart from the rest.
             first,second=sorted(similarities,reverse=True)[:2]
-            if first-second>=0.08:
+            if first-second>=0.08 or (first>=0.55 and first-second>=0.055):
                 threshold=max(0.52,first) if first<0.58 else threshold
         for (path,title,snippet,tokens,concepts,stored),similarity in zip(self.rows,similarities):
             common=concepts & query_concepts
@@ -113,6 +113,9 @@ class Index:
                 continue
             score=sum(1+math.log((len(self.rows)+1)/(1+self.frequency[k])) for k in common)
             score+=12*max(0,similarity-0.50)
+            # A clear semantic lead can outweigh an incidental single-word match.
+            if vector and len(similarities)>=5 and similarity==first and first>=0.65 and first-second>=0.15:
+                score+=1.5
             score+=0.65*len(words & tokens)+0.35*len(words & terms(title))
             if session and title=="name: "+json.dumps("Conversation "+session[:40]):
                 score*=1.15

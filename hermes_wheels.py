@@ -11,10 +11,13 @@ LOCK="D:/AI_JARVIS/Hermes/hermes-agent/uv.lock"
 NAMES={"snowballstemmer","httpx","httpcore","h11","anyio","typing-extensions","requests","python-dotenv","psutil","idna","certifi","urllib3","charset-normalizer"}
 
 
-TURN={"pydantic","pydantic-core","typing-inspection","annotated-types"}
+TURN={"pytest","iniconfig","pluggy","packaging","pygments","colorama","pydantic","pydantic-core","typing-inspection","annotated-types"}
 
 
-def wheels(names):
+TEAM={"openai","distro","tqdm","jiter","sniffio","colorama","pydantic","pydantic-core","typing-inspection","annotated-types","anyio","typing-extensions","httpx","httpcore","h11","idna","certifi"}
+
+
+def wheels(names,abi="cp314"):
     source=Path(LOCK).read_bytes().replace(b"\r\n",b"\n")
     if hashlib.sha256(source).hexdigest()!="b2809c540cc550b192e2112c415183e559ce7472bea6f0be61238c3830aa4dea":
         raise ValueError("unexpected dependency lock")
@@ -26,7 +29,7 @@ def wheels(names):
             url=w["url"]
             if "cp314-cp314" in url and p["name"]!="pydantic-core":
                 continue
-            if url.startswith("https://files.pythonhosted.org/") and url.endswith(("py3-none-any.whl","cp37-abi3-win_amd64.whl","cp314-cp314-win_amd64.whl")):
+            if url.startswith("https://files.pythonhosted.org/") and url.endswith(("py3-none-any.whl","cp37-abi3-win_amd64.whl",f"{abi}-{abi}-win_amd64.whl")):
                 found.add(p["name"])
                 yield url,CACHE/url.split("/")[-1],w["hash"].split(":")[1]
                 break
@@ -34,10 +37,12 @@ def wheels(names):
         raise ValueError(names-found)
 
 
-def install(root=None):
+def install(root=None,*,team=False):
     if root is None:
         CACHE.mkdir(exist_ok=True)
-    for url,path,digest in wheels(NAMES|TURN if root is None or root.name in (".contained-turn314","Jarvis-Hermes-Dev314") else NAMES):
+    names=NAMES|TURN if root is None or root.name in (".contained-turn314","Jarvis-Hermes-Dev314") else NAMES
+    packages=wheels(TEAM,"cp312") if team else wheels(names)
+    for url,path,digest in packages:
         if root is None and not path.exists():
             with urllib.request.urlopen(url,timeout=20) as resp:
                 data=resp.read(5000000)
@@ -55,3 +60,4 @@ def install(root=None):
 
 if __name__=="__main__":
     install()
+    install(team=True)

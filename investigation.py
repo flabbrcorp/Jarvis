@@ -24,22 +24,34 @@ GENERAL = r'''root ::= "{\"scenario\":\"" sentence "\",\"change\":\"" ("omit" | 
 ''' + TEXT
 
 
-def library():
-    objects = [zipfile.ZipFile.testzip,zipfile.ZipFile.namelist,zipfile.ZipFile.read,
-               zipfile.ZipFile.infolist,hashlib.sha256,hashlib.file_digest,
-               csv.DictReader,json.loads,Path.read_bytes,sqlite3.Connection.backup]
+def library(task="export_bundle"):
+    objects={
+        "csv_export":(csv.reader,csv.writer,csv.DictReader),
+        "json_record":(json.loads,json.dumps,json.load),
+        "sqlite_restore":(sqlite3.Connection.backup,sqlite3.Connection.iterdump,sqlite3.Connection.execute),
+        "export_bundle":(zipfile.ZipFile.testzip,zipfile.ZipFile.namelist,zipfile.ZipFile.read,
+                         zipfile.ZipFile.infolist,hashlib.sha256,hashlib.file_digest,Path.read_bytes)
+    }.get(task,())
     docs = {obj.__module__+"."+obj.__qualname__: " ".join(obj.__doc__.split())[:280]
             for obj in objects if obj.__doc__ and getattr(obj,"__module__",None)}
-    docs.update({
+    contracts={
+        "csv_export":"A CSV export requires the expected header, row count and ordered cell values. A header-only file can pass a header check while missing every requested data row.",
+        "json_record":"A JSON record requires exactly the requested keys and matching typed values. A number encoded as text or a boolean in place of an integer violates the contract.",
+        "sqlite_restore":"A SQLite restore requires matching row count, IDs and values. Counting records alone misses changed identifiers or changed column values."
+    }
+    if task in contracts:
+        docs["lab/"+task]=contracts[task]
+    if task=="export_bundle":
+        docs.update({
         "lab/delivery-contract":"An export_bundle ZIP must contain exactly one member, delivery.txt. Its extracted bytes must equal the requested payload. Extra members violate this contract.",
-        "lab/checksum_matches":"The checksum check compares SHA256 of delivery.txt against the expected bytes. Other members are not examined by this check.",
-        "lab/evidence":"A passed check is limited to its observations. Missing observations require review. Do not treat a model prediction as a verifier outcome."})
+        "lab/checksum_matches":"The checksum check compares SHA256 of delivery.txt against the expected bytes. Other members are not examined by this check."})
+    docs["lab/evidence"]="A passed check is limited to its observations. Missing observations require review. Do not treat a model prediction as a verifier outcome."
     return docs
 
 
 def terms(text):
     tokens=set(re.findall("[a-z0-9]{3,}",text.lower()))
-    tokens-=set("the and was did does are that this what how can from for will may without with into true false correction failure observations workflow".split())
+    tokens-=set("the and was did does are that this what how can from for will may without with into true false correction failure observations workflow which where when could should would might other there than any contain contains include includes".split())
     return {t.removesuffix("s") if len(t)>4 else t for t in tokens}
 
 
@@ -51,7 +63,7 @@ def research(question, context, docs):
     for ref,source in docs.items():
         words=terms(ref+" "+source)
         related=words & terms(context)
-        if not related:
+        if not related or not words & terms(question):
             continue
         score=3*len(words & terms(question))+len(related)
         if score:
@@ -180,7 +192,7 @@ def summarize(engine, owner, task, model, flags, brief="", seed=17):
                      "research question about an untested risk. Use under 18 words each.",REFLECT,seed)
     report=dict(owner=owner,workflow=task,reflection=reflection,checks=checks,research_enabled=flags["research"],sources=[],seed=seed,history=[])
     if flags["research"]:
-        sources=research(reflection["question"],context,library())
+        sources=research(reflection["question"],context,library(task))
         report["sources"]=sources
         focus=terms(reflection["question"])-terms(context)
         matches=set().union(*(terms(i["excerpt"]) for i in sources)) & focus
@@ -292,6 +304,37 @@ def review_trial(engine,report,model,flags):
         report["follow_up"]={"status":"incomplete · original replay retained"}
 
 
+def past_questions(engine,owner,task):
+    """Read only bounded prior lab questions. Never import answers or approvals."""
+    if not engine.flags.get("history") or not engine.flags.get("memory"):
+        return []
+    path=Path(engine.path)
+    if path.name!="evidence.sqlite" or not re.fullmatch(r"night-\d{4}-\d{2}-\d{2}",path.parent.name):
+        return []
+    folder=path.parent.parent
+    dates=sorted((d for d in folder.glob("night-????-??-??") if d.name<path.parent.name
+                  and re.fullmatch(r"night-\d{4}-\d{2}-\d{2}",d.name)),reverse=True)
+    history=[]
+    for day in dates[:14]:
+        src=day/"evidence.sqlite"
+        try:
+            if src.resolve()!=src or not src.is_file() or src.stat().st_nlink!=1:
+                continue
+            with closing(sqlite3.connect(src.as_uri()+"?mode=ro",uri=True,timeout=0.1)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                db.execute("PRAGMA query_only=ON")
+                rows=db.execute("""SELECT question FROM inquiries WHERE owner=? AND task=?
+                       AND length(question)<=171 ORDER BY seq DESC LIMIT 3""",(owner,task)).fetchall()
+            for question, in rows:
+                if isinstance(question,str) and re.fullmatch(r"[a-z][a-z0-9 ,'-]{6,170}",question) and question not in history:
+                    history.append(question)
+                    if len(history)==3:
+                        return history
+        except (OSError,sqlite3.Error):
+            continue
+    return history
+
+
 def follow_up(engine,report,model,flags):
     """One bounded postmortem. Generated text never enters skill or receipt tables."""
     if not engine.flags.get("follow_up") or not flags.get("ai_reflection"):
@@ -307,6 +350,10 @@ def follow_up(engine,report,model,flags):
             UNIQUE(owner,task,question))""")
         prior=db.execute("SELECT question FROM inquiries WHERE owner=? AND task=? ORDER BY seq DESC LIMIT 3",
                          (owner,task)).fetchall()
+    history=past_questions(engine,owner,task)
+    prior=[q for q, in prior]+history
+    if history:
+        report["prior_questions"]=history
     prompt=("Reconsider this unverified hypothesis about "+task+": "+
             json.dumps(report["reflection"])[:450]+". Independent observations: "+json.dumps(facts)[:800]+
             ". Unknown means no independent verdict. Consider a different cause, a counterexample, or a limitation. "
@@ -321,20 +368,16 @@ def follow_up(engine,report,model,flags):
     with closing(engine.connect()) as db:
         seen=db.execute("SELECT 1 FROM inquiries WHERE owner=? AND task=? AND question=?",
                         (owner,task,key)).fetchone()
-    if seen or key==" ".join(report["reflection"]["question"].casefold().rstrip("?.").split()):
+    if seen or key in history or key==" ".join(report["reflection"]["question"].casefold().rstrip("?.").split()):
         report["follow_up"]={"status":"duplicate"}
         return
     result=dict(revision=revision,status="reflection only",sources=[])
     if flags.get("research"):
-        docs=library()
+        docs=library(task)
         if trial.get("probes"):
             docs["replay/zip-order-and-extensions"]=probe_summary(trial)
         if trial.get("rename"):
             docs["replay/filename"]="ZIP filename change with identical member bytes. "+json.dumps(trial["rename"])
-        for obj in (csv.reader,csv.writer,json.dumps,json.load,zipfile.ZipFile.testzip,
-                    sqlite3.Connection.iterdump,sqlite3.Connection.execute,str.strip,str.split):
-            if obj.__doc__:
-                docs[obj.__qualname__]=" ".join(obj.__doc__.split())[:320]
         for i,miss in enumerate(trial.get("control_failures",[])[:4]):
             docs[f"replay/{task}/{i}"]="Checklist missed a control with observations "+json.dumps(miss)
         focus=terms(question)-terms("why how could should would might which where what when cause affect can there any more than other")

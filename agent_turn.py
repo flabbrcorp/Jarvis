@@ -12,6 +12,16 @@ class _Tool(dict):
         raise AttributeError(name)
 
 
+def current_fact(memory):
+    """Ignore chat echoes when answering the synthetic durable-fact probe."""
+    import re
+    facts=[block.partition("\n")[2].strip() for block in memory.split("\n\n")
+           if re.fullmatch(r'\[facts/fact-[a-f0-9]{20}\.md\] name: "turn probe"',block.partition("\n")[0])]
+    if len(facts)!=1 or not re.fullmatch(r"Project albatross uses [a-z]+\.",facts[0]):
+        return None
+    return facts[0]
+
+
 def exercise_turn(manager,model=None):
     from run_agent import AIAgent
     class OfflineAgent(AIAgent):
@@ -91,13 +101,16 @@ def drive(OfflineAgent,manager,inject_memory_provider_tools,model):
                 answer="verified synthetic turn"
                 if model:
                     evidence=next(m["content"] for m in reversed(messages) if m["role"]=="tool")
-                    if not json.loads(evidence).get("memory"):
+                    fact=current_fact(json.loads(evidence).get("memory",""))
+                    if not fact:
                         if n!=2:
                             raise ValueError("no recall evidence")
                         fn=_Tool(name="letta_recall",arguments=json.dumps({"query":question_text}))
                         return _Resp(_Msg("",[_Tool(id="call_retry",type="function",function=fn)],finish_reason="tool_calls"))
                     answer=model("Return the single color word used by project albatross in these recalled data: "+
-                                 str(evidence)[:1400],r'''root ::= "{\"answer\":\"" [a-zA-Z]{2,24} "\"}"''',18)["answer"]
+                                 fact,r'''root ::= "{\"answer\":\"" [a-zA-Z]{2,24} "\"}"''',18)["answer"]
+                    if "uses "+answer.casefold()+"." not in fact:
+                        raise ValueError("Qwen answer unsupported by the current fact")
                 msg = _Msg(answer)
             return _Resp(msg)
         agent._interruptible_api_call = transport

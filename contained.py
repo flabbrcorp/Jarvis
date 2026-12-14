@@ -141,7 +141,7 @@ def stage(mode,*,secondary=False,turn=False):
             shutil.copytree(py/directory,root/directory,ignore=shutil.ignore_patterns(
                 "site-packages","__pycache__","test","tests","idlelib","tkinter","ensurepip"))
     for filename in ("integration.py","sleep_cycle.py","features.json","recall.py","experience.py",
-                     "intelligence.json","learned_skills.py","hermes.lock","recovery.py"):
+                     "intelligence.json","learned_skills.py","hermes.lock","recovery.py","dream_worker.py"):
         shutil.copyfile(BASE/filename,root/filename)
 
     return root
@@ -213,9 +213,9 @@ def dependencies(root):
 
 
 if __name__ == "__main__":
-    soak=sys.argv[1:]==["dev","soak"]
+    soak=sys.argv[1:] in (["dev","soak"],["dev","extended"])
     live=sys.argv[1:]==["dev","live"]
-    turn=live or sys.argv[1:]==["dev","turn"]
+    turn=live or sys.argv[1:] in (["dev","turn"],["dev","regress"],["dev","providers"])
     if len(sys.argv)!=2 and not (soak or turn):
         raise ValueError("expected dev, lab, dev turn or dev soak")
     root = stage(sys.argv[1],turn=turn,secondary=live)
@@ -225,5 +225,9 @@ if __name__ == "__main__":
         stage_model(root)
     dependencies(root)
     args=["-I","-S","-B","integration.py"]
-    launch(root,root/"python.exe",args+sys.argv[2:],timeout=540 if soak else 300 if live else 180)
+    launch(root,root/"python.exe",args+sys.argv[2:],timeout=1800 if set(sys.argv)&{"regress","providers"} else 960 if "extended" in sys.argv else 540 if soak else 300 if live else 180)
     print((root/"state/result.txt").read_text())
+    if sys.argv[1:]==["dev","regress"]:
+        # Plugin-discovery state from earlier tests must not affect recovery scenarios.
+        launch(root,root/"python.exe",args+["providers"],timeout=900)
+        print((root/"state/result.txt").read_text())

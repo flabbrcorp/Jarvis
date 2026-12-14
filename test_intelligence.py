@@ -113,3 +113,19 @@ class IntelligenceTests(unittest.TestCase):
         self.assertIsNone(self.skills.transfer("argus","catalog",row,expected))
         self.flags["transfer"]=False
         self.assertIsNone(self.skills.transfer("forge","catalog",row,expected))
+
+    def test_calendar_and_split_contracts_survive_restart(self):
+        examples=[("2024-02-29","North | A"),("1999-12-31","South|B"),
+                  ("2000-01-01","East | C"),("2026-06-07","West|D")]
+        for i,(stamp,ref) in enumerate(examples):
+            region,code=ref.split("|")
+            self.skills.observe("qa","shipment",{"stamp":stamp,"ref":ref},
+                {"date":stamp.replace("-",""),"region":region.strip(),"code":code.strip()},holdout=i>=2)
+        self.engine.cycle()
+        skills=Sleep(self.engine.path,self.flags).skills
+        apply=lambda stamp,ref:skills.apply("argus","shipment",dict(stamp=stamp,ref=ref))
+        self.assertEqual(apply("2032-02-29"," Zürich | Z9 "),dict(date="20320229",region="Zürich",code="Z9"))
+        for invalid in ("2031-02-29","2026-13-01","03/04/2026","20261213"):
+            self.assertIsNone(apply(invalid,"City|X"))
+        for invalid in ("City|","|X","City|X|other","City"):
+            self.assertIsNone(apply("2026-12-13",invalid))

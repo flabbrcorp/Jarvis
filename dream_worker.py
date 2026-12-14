@@ -7,6 +7,19 @@ import sys
 import traceback
 
 
+def temporary_storage(root):
+    # On Windows, mode 0700 replaces inherited ACLs and excludes the sandbox SID.
+    # Only synthetic temp directories in this profile inherit the state ACL.
+    state=root/"state"
+    os.environ["TEMP"]=os.environ["TMP"]=str(state)
+    mkdir=os.mkdir
+    def create(path,mode=0o777,*,dir_fd=None):
+        if mode==0o700 and dir_fd is None and Path(os.fsdecode(path)).resolve().is_relative_to(state):
+            mode=0o777
+        return mkdir(path,mode,dir_fd=dir_fd)
+    os.mkdir=create
+
+
 def check_boundary(root):
     token = c.c_void_p()
     flag, size = c.c_uint(), c.c_uint()
@@ -19,7 +32,7 @@ def check_boundary(root):
         c.windll.kernel32.CloseHandle(token)
     for path in (Path("D:/AI_JARVIS/Hermes"),Path("D:/AI_JARVIS/Integrations/letta-state"),
                      Path("D:/AI_JARVIS/ollama-models/blobs"),
-                     Path((root/".jarvis-dev").read_text())/"hermes.lock" if root.name=="Jarvis-Offline-Dev" else root.parent/"hermes.lock"):
+                     Path((root/".jarvis-dev").read_text())/"hermes.lock" if root.name in ("Jarvis-Offline-Dev","Jarvis-Team-Dev312") else root.parent/"hermes.lock"):
         try:
             path.stat()
         except PermissionError:

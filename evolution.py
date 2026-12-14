@@ -63,6 +63,26 @@ def results(reports, *, unseen=False):
     return measured
 
 
+def recall_metrics(folder, *, transfer=False):
+    try:
+        data=json.loads(read(folder/"retrieval.json"))
+        if transfer:
+            data=data["transfer"]
+        keys=("top_one","total","unrelated_returns","unrelated")
+        result={}
+        for model in ("lexical","hybrid"):
+            row={k:data[model][k] for k in keys}
+            if not all(type(v) is int and 0<=v<=100000 for v in row.values()):
+                return None
+            if not (0<row["total"] and row["top_one"]<=row["total"] and
+                    0<row["unrelated"] and row["unrelated_returns"]<=row["unrelated"]):
+                return None
+            result[model]=row
+        return result
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 def development():
     """Expose aggregate test metrics only. Never return prompts or raw logs."""
     folder=BASE/".contained-dev"/"state"
@@ -74,6 +94,8 @@ def development():
             return None
         stats={k:last[k] for k in fields}
         summary=folder/"soak-summary.json"
+        stats["recall"]=recall_metrics(folder)
+        stats["transfer"]=recall_metrics(folder,transfer=True)
         stats["completed"]=False
         if read(summary) and summary.stat().st_mtime_ns>=(folder/"soak.json").stat().st_mtime_ns:
             check=json.loads(read(summary))

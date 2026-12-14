@@ -90,3 +90,18 @@ class PatchTests(unittest.TestCase):
         self.assertTrue(evolution.development()["completed"])
         (folder/"soak.json").write_text("[")
         self.assertIsNone(evolution.development())
+
+    def test_recall_panel_exports_counts_only(self):
+        path=self.root/"retrieval.json"
+        row=dict(top_one=9,total=12,unrelated_returns=0,unrelated=4,private="secret")
+        path.write_text(json.dumps(dict(hybrid=row,lexical=row)))
+        report=evolution.recall_metrics(self.root)
+        self.assertEqual(report["hybrid"]["top_one"],9)
+        self.assertNotIn("secret",str(report))
+        self.assertIsNone(evolution.recall_metrics(self.root,transfer=True))
+        path.write_text(json.dumps(dict(transfer=dict(hybrid=row,lexical=row))))
+        self.assertEqual(evolution.recall_metrics(self.root,transfer=True),report)
+        for invalid in (True,13,-1,"12"):
+            row["top_one"]=invalid
+            path.write_text(json.dumps(dict(hybrid=row,lexical=row)))
+            self.assertIsNone(evolution.recall_metrics(self.root))

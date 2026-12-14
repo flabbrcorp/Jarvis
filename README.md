@@ -1,12 +1,12 @@
 # Jarvis memory, sleep and Evolution dashboard
 
-Development prototype only. No production installer or deployment workflow. The main branch holds a source baseline, development holds the simulator, and experiments starts from development.
+Development prototype only. No production installer or deployment workflow. The main branch holds a source baseline, development holds the simulator and isolated integration runners, and experiments starts from development.
 
 ## Evolution dashboard
 
 Open Jarvis Evolution.cmd on Windows or run python -I run.py lab evolution and visit http://127.0.0.1:18746/. Run the viewer and watcher from the same checkout. The read-only viewer binds only to the local machine. It refreshes every five seconds, reads dated status and reports, and opens each synthetic evidence database read-only. The existing desktop shortcut points at the development checkout. The source archive deliberately excludes run data and credentials. Set dashboard to false in features.json before launch to disable it.
 
-Preflight statistics describe synthetic preparation. Overnight scores are derived only from completed reports. Proposed improvements are measured on the same small controls used to select them. They need new independent tests before approval.
+Preflight statistics describe synthetic preparation. Overnight scores are derived only from completed reports. The fixed controls are used for selection. Newer runs also report independent replay separately. Missing replay results mean that independent testing is unconfirmed.
 
 ## Overnight model routing
 
@@ -35,7 +35,7 @@ The two simulated tasks supply predefined verification criteria. Learned checkli
 
 ## Release blocked
 
-Require a disposable VM without host drives, shared user profiles or production network access before integrating real Hermes, a new Letta server and worker plugins. Verify the pinned source and dependencies, assign guest-only endpoints, import reviewed source only, and test inaccessible production paths and services. Run full upstream and Jarvis regressions, independent held-out tasks, resource soak and full guest restore. Require human review before any release. Never deploy automatically.
+The Windows AppContainer tests exercise pinned Hermes source, a local Letta Code adapter and selected team components. A full deployment rehearsal with a standalone Letta server and the complete worker stack still requires a disposable environment without host drives, shared user profiles or production network access. Verify the pinned source and dependencies, assign guest-only endpoints, import reviewed source only, and test inaccessible production paths and services. Run full upstream and Jarvis regressions, independent held-out tasks, resource soak and full guest restore. Require human review before any release. Never deploy automatically.
 
 ## Windows integration test
 
@@ -169,3 +169,28 @@ The contained backup drill stores the synthetic profile's memory files, sessions
 This stages an isolated Python 3.14 profile under D:/Jarvis-Hermes-Dev314 and verifies the pinned CPU runtime and Qwen weights. The Hermes conversation loop and tool dispatcher run against the local Letta adapter. A constrained transport uses Qwen to extract a lookup term and answer from the tool response. The host controls the tool choice, permits one retry with the original question and checks the answer against a randomly selected synthetic fact. This is a targeted integration test, not a drop-in provider for unrestricted conversations.
 
 The Evolution viewer shows aggregate statistics for the latest development load check separately from dated sleep cycles. Its completion marker covers load assertions only. The full integration check also requires database integrity and recovery to pass.
+
+### Development regression checks
+
+    python -I team_regression.py
+    python -I contained.py dev regress
+
+The team check requires the local jarvis-team source and its isolated Python 3.12 runtime. It copies selected source, the team policy plugin and synthetic tests into D:/Jarvis-Team-Dev312. It exercises QA correction for CSV, Markdown and plain text, reopens the evidence database in a fresh sleep engine and verifies recall while the work remains in QA. It never releases tasks to production.
+
+The second command runs the pinned Hermes tests matching tests/agent/test_memory*.py in the Python 3.14 AppContainer. It disables external pytest plugin discovery and repository-wide conftest fixtures. The recovery warning tests run in a second fresh AppContainer to isolate discovery state. Review .contained-turn314/state/upstream.txt and .contained-turn314/state/providers.txt together for outcomes and timings. Use python -I contained.py dev providers to rerun only the warning suite. This is a scoped compatibility check. The live turn, soak and recovery checks remain separate.
+
+When history is enabled, reflection can read earlier questions from up to 14 prior dated evidence stores in the same isolated environment. Prior answers are excluded. The provider also respects the memory, semantic retrieval and skill switches.
+
+
+### Interpreting the development checks
+
+Run python -I hermes_wheels.py to cache hash-checked dependencies before the Windows tests. The Python 3.12 team runtime has its own wheel selection. Its external bridge endpoint is disabled. Only the staged Hermes copy changes Windows path diagnostics so logged profile names are readable without doubled backslashes. Test cases use a fresh plugin registry, and recovery scenarios create disposable Hermes homes. No upstream assertions are rewritten.
+
+Run python -I contained.py dev extended for ten minutes of concurrent replay followed by integrity and restore checks. The original dev soak runs for five minutes. The Evolution viewer shows the latest load measurements and separate retrieval benchmarks. A match on an unrelated query counts against precision. The transfer questions are held apart from threshold selection. Neither benchmark measures production accuracy.
+
+The jarvis_checklist tool exposes validated check names for the worker bound by the host. It accepts only a workflow and always returns verified=false. The host still checks current evidence. Learned record transformations support conversion from ISO calendar dates and splitting a field at exactly one supported delimiter. Malformed inputs yield no proposal.
+
+
+The live conversation probe selects the current synthetic project fact from the recall response, excludes archived chat and rejects ambiguous evidence or an answer unsupported by the fact. This checks a constrained conversation with the real local model. The host still selects the tool. Free-form model tool choice needs separate evaluation.
+
+Research references are scoped to the active workflow. The CSV, JSON and SQLite cases have their own local contracts and library references. A reference must match both the evidence context and the question. A source match cannot establish that a model hypothesis is true.

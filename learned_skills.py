@@ -1,6 +1,7 @@
 """Learn bounded record transformations from externally verified examples."""
 from contextlib import closing
 from hashlib import sha256
+from datetime import date
 import json
 from sleep_cycle import label
 
@@ -31,6 +32,21 @@ def expressions(source):
     for field,value in source.items():
         for op,fn in OPS.items():
             yield [field,op],fn(value)
+        if len(value)==10 and value[4]==value[7]=="-":
+            try:
+                stamp=date.fromisoformat(value)
+            except ValueError:
+                pass
+            else:
+                if value==stamp.isoformat():
+                    yield [field,"iso_compact"],value.replace("-","")
+                    yield [field,"iso_slash"],value.replace("-","/")
+        for separator in ("|",":",",","/"):
+            if value.count(separator)==1:
+                left,right=(part.strip() for part in value.split(separator))
+                if left and right:
+                    yield [field,"left",separator],left
+                    yield [field,"right",separator],right
         for other,right in source.items():
             if field==other or not value.strip() or not right.strip():
                 continue

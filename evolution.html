@@ -22,7 +22,7 @@ p{margin:6px 0;color:#abc0cf}progress{accent-color:#62dec5;width:100%;height:12p
 <p id="capture"></p>
 <p id="skills"></p>
 <div class="line"><h2>Investigations</h2><small>SELECT A ROW FOR DETAILS</small></div><p id="summary"></p><p id="unseen"></p><div id="list"></div>
-<div id="devpanel" hidden><h2>Development · latest stability test</h2><p id="devsummary"></p><small id="devstamp"></small></div>
+<div id="devpanel" hidden><h2>Development · latest stability test</h2><p id="devsummary"></p><small id="devstamp"></small><p id="recall"></p><p id="transfer"></p></div>
 <footer>Read-only · This computer only · Refreshes every 5 seconds<br>Watcher updates about every 30 seconds between tasks. Reports appear when each investigation finishes. Model hypotheses are unverified.</footer></main>
 <script>
 const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
@@ -37,6 +37,10 @@ async function update(){
  el("devpanel").hidden=!d;
  if(d){
    put("devsummary",d.requests.toLocaleString()+" tool requests · "+Math.round(d.seconds)+" s · Python "+Math.round(d.working_set/1048576)+" MiB · Node "+Math.round(d.node_bytes/1048576)+" MiB");
+   const h=d.recall?.hybrid,l=d.recall?.lexical;
+   put("recall",h && l ? "Latest recall benchmark · hybrid "+h.top_one+"/"+h.total+" · keyword "+l.top_one+"/"+l.total+" · unrelated queries returning a hybrid match "+h.unrelated_returns+"/"+h.unrelated : "");
+   const transfer=d.transfer?.hybrid;
+   put("transfer",transfer ? "Separate test set · "+transfer.top_one+"/"+transfer.total+" correct first matches · "+transfer.unrelated_returns+"/"+transfer.unrelated+" unrelated queries returned a match" : "");
    put("devstamp",(d.completed?"Load checks passed":"Last sample · completion unconfirmed")+" · "+d.updated.replace("T"," "));
  }
  if(!data.days.length){put("state","No lab runs yet");put("live","Waiting");return}

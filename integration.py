@@ -54,6 +54,8 @@ def check_skill(engine):
 
 class Agent:
     def __init__(self, workspace=base):
+        self.flags=json.loads((workspace/"features.json").read_text())
+        self.flags.update(json.loads((workspace/"intelligence.json").read_text()))
         self.encoder=encoder
         state=workspace/"state"
         self.home = state/"hermes"
@@ -155,7 +157,8 @@ def endurance(manager,provider,marker):
     assert "letta_remember" in manager.build_system_prompt()
     n=0
     with ThreadPoolExecutor(max_workers=4) as pool:
-        while time.monotonic()-start<300:
+        duration=600 if "extended" in sys.argv else 300
+        while time.monotonic()-start<duration:
             tick=time.monotonic()
             session=f"replay{n}"
             manager.on_session_switch(session,parent_session_id="fixture")
@@ -182,7 +185,7 @@ def endurance(manager,provider,marker):
     assert max(s["working_set"] for s in samples)<samples[0]["working_set"]+64*1024**2
     assert max(s["node_bytes"] for s in samples)<samples[0]["node_bytes"]+128*1024**2
     (base/"state/soak-summary.json").write_text(json.dumps(dict(
-        seconds=samples[-1]["seconds"],calls=n,batches=len(timings),
+        seconds=samples[-1]["seconds"],target_seconds=duration,initial_handles=samples[0]["handles"],final_handles=samples[-1]["handles"],calls=n,batches=len(timings),
         p95_batch_seconds=sorted(timings)[int(.95*len(timings))],
         peak_node=max(s["node_bytes"] for s in samples),
         peak_python=max(s["working_set"] for s in samples))))
@@ -261,7 +264,9 @@ def exercise():
                 check_skill(engine)
                 if engine.skills and engine.skills.enabled("apply_skills","improvement","sharing"):
                     dispatch_batch(manager)
-                if 'soak' in sys.argv:
+                    preview=manager.handle_tool_call("jarvis_checklist",dict(workflow="deliver"))
+                    assert json.loads(preview)==dict(checks=["checksum_matches"],verified=False)
+                if sys.argv[1:] in (["soak"],["extended"]):
                     endurance(manager,p,marker)
                 if encoder:
                     from recall import Index
@@ -297,9 +302,40 @@ def exercise():
 
 
 try:
-    if base.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314"):
+    providers=sys.argv[1:]==["providers"]
+    if not providers and sys.argv[1:]!=["regress"] and base.name in (".contained-dev",".contained-turn314","Jarvis-Hermes-Dev314"):
         from run_agent import AIAgent
         from agent.conversation_loop import run_conversation
+    if (providers or sys.argv[1:]==["regress"]) and base.name==".contained-turn314":
+        from dream_worker import temporary_storage
+        temporary_storage(base)
+        import pytest,contextlib
+        log=base/("state/providers.txt" if providers else "state/upstream.txt")
+        os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"]="1"
+        class Progress:
+            @pytest.fixture(autouse=True)
+            def isolated_plugins(self,monkeypatch,request):
+                if request.module.__name__.endswith("test_memory_provider_unavailable_warning"):
+                    home=request.getfixturevalue("tmp_path")/".hermes"
+                    home.mkdir()
+                    monkeypatch.setenv("HERMES_HOME",str(home))
+                from hermes_cli import plugins
+                monkeypatch.setattr(plugins,"_plugin_manager",None)
+                monkeypatch.setattr(plugins,"_plugin_managers_by_home",{})
+
+            def pytest_runtest_logreport(self,report):
+                if report.failed:
+                    print(report.longrepr,flush=True)
+
+        warnings_suite="tests/agent/test_memory_provider_unavailable_warning.py"
+        targets=[warnings_suite] if providers else ["--ignore="+warnings_suite,"tests/agent"]
+        with log.open("w",encoding="utf8",buffering=1) as stream,contextlib.redirect_stdout(stream),contextlib.redirect_stderr(stream):
+            status=pytest.main(["-v","-s","--durations=10","--log-file=state/pytest.log","--tb=short","-p","no:cacheprovider","--noconftest",
+                                *targets],plugins=[Progress()])
+        if status:
+            raise RuntimeError("upstream regression failure, see "+log.name)
+        out.write_text("PASS: Hermes provider warnings" if providers else "PASS: Hermes memory core")
+        sys.exit(0)
     if sys.argv[1:] in (["turn"],["live"]):
         from agent.memory_manager import MemoryManager
         from agent_turn import exercise_turn

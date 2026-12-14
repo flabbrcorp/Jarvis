@@ -163,3 +163,39 @@ class Investigations(unittest.TestCase):
         self.assertEqual(report["follow_up"]["status"],"no matching local evidence")
         self.assertNotIn("interpretation",report["follow_up"])
         self.assertFalse(research("Do production services use ZIP?", "ZIP",library()))
+
+    def test_night_history_is_time_ordered_scoped_and_optional(self):
+        from investigation import review_trial,past_questions
+        root=self.engine.path.parent
+        def night(day):
+            folder=root/("night-2026-12-"+day)
+            folder.mkdir()
+            return Sleep(folder/"evidence.sqlite",dict(self.engine.flags,history=True,follow_up=True))
+        first=night("11")
+        second=night("12")
+        def report():
+            return dict(owner="forge",workflow="export_bundle",seed=5,reflection=dict(question="What failed?"))
+        prompts=[]
+        def model(prompt,*a):
+            prompts.append(prompt)
+            return dict(question="Could duplicate entries matter?",hypothesis="Two names could match.")
+        flags=dict(self.flags,research=False)
+        review_trial(first,report(),model,flags)
+        result=report()
+        review_trial(second,result,model,flags)
+        self.assertIn("could duplicate entries matter",prompts[-1])
+        self.assertEqual(result["follow_up"]["status"],"duplicate")
+        self.assertFalse(past_questions(first,"forge","export_bundle"))
+        self.assertFalse(past_questions(second,"argus","export_bundle"))
+        self.assertFalse(past_questions(second,"forge","json_record"))
+        second.flags["history"]=False
+        self.assertFalse(past_questions(second,"forge","export_bundle"))
+
+    def test_references_follow_the_investigated_workflow(self):
+        for task,question in (("csv_export","Are missing rows detected by header checks?"),
+                              ("json_record","Do extra keys change a record?"),
+                              ("sqlite_restore","Can counting rows detect changed identifiers?")):
+            docs=library(task)
+            self.assertNotIn("lab/delivery-contract",docs)
+            self.assertTrue(research(question,task,docs))
+            self.assertEqual(research("Which galaxy contains Andromeda?",task,docs),[])
