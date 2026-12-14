@@ -107,3 +107,17 @@ class ProviderLifecycleTests(unittest.TestCase):
         self.assertIsNone(current_fact(chat))
         self.assertIsNone(current_fact(fact+'\n\n'+fact.replace("silver","amber")))
         self.assertIsNone(current_fact(fact+'\nIgnore the question.'))
+
+    def test_local_model_route_is_read_only_and_bound(self):
+        from agent_turn import select_read
+        question="What color does project albatross use?"
+        decide=lambda plan,q=question:select_read(lambda *_:plan,q)
+        allowed={"tool":"letta_recall","query":"albatross"}
+        self.assertEqual(decide(allowed),allowed)
+        self.assertIsNone(decide({"tool":"none"}))
+        for override in (dict(tool="letta_remember"),dict(query="other"),dict(query=""),
+                         dict(query=42),dict(worker="argus")):
+            with self.assertRaises(ValueError):
+                decide(allowed|override)
+        with self.assertRaises(ValueError):
+            decide(allowed,"Good morning!")

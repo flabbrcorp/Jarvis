@@ -166,7 +166,7 @@ The contained backup drill stores the synthetic profile's memory files, sessions
 
     python -I contained.py dev live
 
-This stages an isolated Python 3.14 profile under D:/Jarvis-Hermes-Dev314 and verifies the pinned CPU runtime and Qwen weights. The Hermes conversation loop and tool dispatcher run against the local Letta adapter. A constrained transport uses Qwen to extract a lookup term and answer from the tool response. The host controls the tool choice, permits one retry with the original question and checks the answer against a randomly selected synthetic fact. This is a targeted integration test, not a drop-in provider for unrestricted conversations.
+This stages an isolated Python 3.14 profile under D:/Jarvis-Hermes-Dev314 and verifies the pinned CPU runtime and Qwen weights. The Hermes conversation loop and tool dispatcher run against the local Letta adapter. A constrained transport uses Qwen to extract a lookup term and answer from the tool response. Qwen selects either a read-only lookup or no lookup. The host requires an exact project-name match, permits one retry with the original question and checks the answer against a randomly selected synthetic fact. A greeting must produce no lookup. This is a targeted integration test, not a drop-in provider for unrestricted conversations.
 
 The Evolution viewer shows aggregate statistics for the latest development load check separately from dated sleep cycles. Its completion marker covers load assertions only. The full integration check also requires database integrity and recovery to pass.
 
@@ -191,6 +191,6 @@ Run python -I contained.py dev extended for ten minutes of concurrent replay fol
 The jarvis_checklist tool exposes validated check names for the worker bound by the host. It accepts only a workflow and always returns verified=false. The host still checks current evidence. Learned record transformations support conversion from ISO calendar dates and splitting a field at exactly one supported delimiter. Malformed inputs yield no proposal.
 
 
-The live conversation probe selects the current synthetic project fact from the recall response, excludes archived chat and rejects ambiguous evidence or an answer unsupported by the fact. This checks a constrained conversation with the real local model. The host still selects the tool. Free-form model tool choice needs separate evaluation.
+The live conversation probe selects the current synthetic project fact from the recall response, excludes archived chat and rejects ambiguous evidence or an answer unsupported by the fact. This checks a constrained conversation with the real local model. The model has no write or execution option in this probe. Broader multi-tool routing needs separate evaluation.
 
 Research references are scoped to the active workflow. The CSV, JSON and SQLite cases have their own local contracts and library references. A reference must match both the evidence context and the question. A source match cannot establish that a model hypothesis is true.

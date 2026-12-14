@@ -12,6 +12,25 @@ class _Tool(dict):
         raise AttributeError(name)
 
 
+def select_read(model,question):
+    """Let the local model decline a lookup. Only a literal project name is accepted."""
+    import re
+    prompt=("Choose letta_recall for a question about a saved project fact. "
+            "Choose none for greetings or requests to change data. "
+            "For recall copy the word after project into query. Request: "+question[:400])
+    grammar=r'root ::= "{\"tool\":\"none\"}" | "{\"tool\":\"letta_recall\",\"query\":\"" [a-zA-Z]{2,24} "\"}"'
+    plan=model(prompt,grammar,17)
+    if plan=={"tool":"none"}:
+        return None
+    if (type(plan)!=dict or set(plan)!={"tool","query"} or plan["tool"]!="letta_recall"
+            or type(plan["query"])!=str or not re.fullmatch("[a-zA-Z]{2,24}",plan["query"])):
+        raise ValueError("invalid read plan")
+    match=re.search(r"\bproject ([a-z]{2,24})\b",question,re.I)
+    if not match or match[1].casefold()!=plan["query"].casefold():
+        raise ValueError("unbound project")
+    return plan
+
+
 def current_fact(memory):
     """Ignore chat echoes when answering the synthetic durable-fact probe."""
     import re
@@ -92,10 +111,11 @@ def drive(OfflineAgent,manager,inject_memory_provider_tools,model):
                 if model:
                     user=next(m["content"] for m in reversed(messages) if m["role"]=="user")
                     question=str(user).split("<memory-context>",1)[0].strip()
-                    plan=model("Copy only the word following project in this request: "+question[:400],
-                               r'''root ::= "{\"query\":\"" [a-zA-Z]{2,24} "\"}"''',17)
-                    query=plan["query"] if plan["query"].casefold() in question.casefold().split() else question
-                fn=_Tool(name="letta_recall",arguments=json.dumps({"query":query}))
+                    plan=select_read(model,question)
+                    if plan is None:
+                        raise ValueError("required lookup declined")
+                    query=plan["query"]
+                fn=_Tool(name=plan["tool"] if model else "letta_recall",arguments=json.dumps({"query":query}))
                 msg=_Msg("",[_Tool(id="call_0",type="function",function=fn)],finish_reason="tool_calls")
             else:
                 answer="verified synthetic turn"
@@ -115,6 +135,8 @@ def drive(OfflineAgent,manager,inject_memory_provider_tools,model):
             return _Resp(msg)
         agent._interruptible_api_call = transport
         question_text="What color does project albatross use?"
+        if model and select_read(model,"Good morning!") is not None:
+            raise ValueError("greeting must not trigger memory lookup")
         result=agent.run_conversation(question_text)
         assert result.get("final_response","").strip().lower()==(expected if model else "verified synthetic turn"),str(result)[:400]
         assert len(calls) in (2,3) and any(m.get("role")=="tool" and expected in str(m.get("content")) for m in calls[-1])
