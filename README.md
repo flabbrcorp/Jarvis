@@ -219,3 +219,5 @@ The development panel reads aggregate samples every two minutes. If the dashboar
 3. Keep the trusted SHA-256 receipt separate from the archive. Restore into a new empty location. Verify the manifest, pinned Hermes revision, database integrity, a known memory, a saved conversation, a checklist and a learned transformation with the restored backend.
 4. On failure, leave the original profile intact. Keep the failed rehearsal isolated for diagnosis. A successful rehearsal validates only the covered synthetic state.
 5. Before a release, rehearse the complete service stack on a disconnected guest, including its database, queues, worker state and configuration. Verify a rollback to the pre-upgrade copy there. Record any excluded state and confirm that no pending work is delivered twice. Deployment requires separate approval. Production Solar verification is deferred by request.
+
+For continuation, see [Jarvis handoff](JARVIS_HANDOFF.md). Run python -I handoff_status.py for read-only endurance triage.
