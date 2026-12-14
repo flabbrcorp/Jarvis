@@ -211,3 +211,11 @@ Before plain-text training, two related workflows can suggest shared checks from
 This runs one paced development test in D:/Jarvis-Stability-Dev with no scheduler or production connection. It requires 4 GiB of free disk space before staging. Batches of 16 transformations run with four callers, followed by a pause of up to 20 seconds. The worker stops if available physical memory falls below 2 GiB at a batch boundary. To stop at the next boundary, create an empty file named stop in D:/Jarvis-Stability-Dev/state. Remove only that stop file before a later run.
 
 The development panel reads aggregate samples every two minutes. If the dashboard was already open on an older version, the updated panel becomes available at its next launch. The final sample alone does not prove success. Require a matching soak-summary.json, a PASS in state/result.txt covering restoration and a successful launcher exit. This test measures paced activity over elapsed time, not sustained peak throughput.
+
+### Recovery rehearsal and release boundary
+
+1. Use the separate development profile. Confirm the worker rejected production and checkout access before accepting results. Finish all writes and close the backing processes before saving.
+2. Save into a new archive with a unique name. A pending SQLite journal or WAL blocks the snapshot. Close remaining writers and verify the database has settled before trying again. Never delete a journal to force the test through.
+3. Keep the trusted SHA-256 receipt separate from the archive. Restore into a new empty location. Verify the manifest, pinned Hermes revision, database integrity, a known memory, a saved conversation, a checklist and a learned transformation with the restored backend.
+4. On failure, leave the original profile intact. Keep the failed rehearsal isolated for diagnosis. A successful rehearsal validates only the covered synthetic state.
+5. Before a release, rehearse the complete service stack on a disconnected guest, including its database, queues, worker state and configuration. Verify a rollback to the pre-upgrade copy there. Record any excluded state and confirm that no pending work is delivered twice. Deployment requires separate approval. Production Solar verification is deferred by request.

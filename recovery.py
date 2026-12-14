@@ -23,6 +23,14 @@ def allowed(name):
 
 def save(root,archive):
     state=root/"state"
+    # A raw main-file snapshot is safe only after the profile has quiesced.
+    for suffix in ("-wal","-journal"):
+        sidecar=state/("sleep.sqlite"+suffix)
+        if sidecar.is_symlink() or sidecar.exists() and sidecar.stat().st_size:
+            raise ValueError("sleep database has outstanding journal data")
+    receipt=archive.with_suffix(".sha256")
+    if receipt.exists() or receipt.is_symlink():
+        raise ValueError("backup receipt already exists")
     paths=[root/k for k in CONFIG]+[state/k for k in STATE]
     for folder in FOLDERS:
         paths.extend((state/folder).rglob("*"))
@@ -43,7 +51,8 @@ def save(root,archive):
             z.writestr(name,data)
         z.writestr("manifest.json",json.dumps(manifest,sort_keys=True))
     checksum=sha256(archive.read_bytes()).hexdigest()
-    archive.with_suffix(".sha256").write_text(checksum)
+    with receipt.open("x") as stream:
+        stream.write(checksum)
     return checksum
 
 

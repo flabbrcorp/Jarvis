@@ -31,3 +31,30 @@ class RecoveryTests(unittest.TestCase):
         for item in ("state/letta/../outside","/state/letta/file","state/hermes/.env",
                      "state/letta/foo:ads","state/letta/a\\b"):
             self.assertFalse(allowed(item))
+
+    def test_snapshot_refuses_pending_wal_and_existing_receipt(self):
+        import sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as work:
+            root=Path(work)
+            state=root/"state"
+            state.mkdir()
+            for name in CONFIG:
+                (root/name).write_text(name)
+            (state/"agent-id").write_text("synthetic")
+            archive=root/"snapshot.zip"
+            with closing(sqlite3.connect(state/"sleep.sqlite")) as db:
+                self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone()[0],"wal")
+                db.execute("CREATE TABLE evidence(value TEXT)")
+                db.execute("INSERT INTO evidence VALUES ('latest')")
+                db.commit()
+                with self.assertRaisesRegex(ValueError,"journal"):
+                    save(root,archive)
+                self.assertFalse(archive.exists())
+            digest=save(root,archive)
+            restore(archive,root/"reopened",digest)
+            with closing(sqlite3.connect(root/"reopened/state/sleep.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT value FROM evidence").fetchone(),("latest",))
+            with self.assertRaisesRegex(ValueError,"receipt"):
+                save(root,root/"snapshot.other")
+            self.assertEqual(archive.with_suffix(".sha256").read_text(),digest)
