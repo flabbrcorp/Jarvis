@@ -85,3 +85,7 @@ Use the prepared environments. AppContainer creation can need Windows permission
 ## Report back
 
 Give the owner the actual test counts, time window, model used, evidence paths, failed or unverified checks and the next concrete blocker. Say whether production was touched. Do not turn a partial test pass into a completion percentage. No approval is implied by this file.
+
+## Isolated worker access
+
+The daily Jarvis collaboration room can acknowledge messages but cannot run commands. The development host can run python -I jarvis_delegate.py from this clean checkout. Do not overlap that command with dream_lab.py dev --secondary. The host sends a committed source snapshot and a read-only endurance summary to the offline Qwen profile. The worker checks the AppContainer boundary, creates a separate writable working copy, reads this brief and selects the first of three fixed test groups. The model receives selected instructions, not a shell. Its risk statement is unverified. Inspect state/<batch>/tests.log and receipt.json under D:/Jarvis-Offline-Dev. Changes in that directory never flow back automatically. A separate authorized development operator must review any proposed source edits, refresh endurance evidence, run guest tests and collect the launcher exit.
