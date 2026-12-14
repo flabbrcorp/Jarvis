@@ -50,7 +50,6 @@ def worker(batch):
     assignment=json.loads((BASE/"assignment.json").read_text())
     work=ROOT/"state"/batch
     shutil.copytree(BASE,work)
-    os.chdir(work)
     sys.path[0]=str(work)
     handoff=(work/"JARVIS_HANDOFF.md").read_text(encoding="utf-8-sig")
     if "## Mission and authority" not in handoff or "## Report back" not in handoff:
@@ -65,6 +64,7 @@ def worker(batch):
     first=plan["first"]
     if first not in SUITES:
         raise ValueError("invalid suite")
+    os.chdir(work)
     import unittest
     tests=unittest.defaultTestLoader.loadTestsFromNames([SUITES[k] for k in [first]+[k for k in SUITES if k!=first]])
     with (work/"tests.log").open("w",encoding="utf8") as log:
@@ -81,6 +81,11 @@ if __name__=="__main__":
         sys.path.insert(0,str(BASE))
         delegate()
     elif len(sys.argv)==2 and uuid.UUID(sys.argv[1]).hex==sys.argv[1]:
-        worker(sys.argv[1])
+        try:
+            worker(sys.argv[1])
+        except Exception:
+            import traceback
+            (ROOT/"state"/(sys.argv[1]+".error")).write_text(traceback.format_exc(),encoding="utf8")
+            raise
     else:
         raise ValueError("invalid invocation")
